@@ -193,6 +193,22 @@ body.pf-color-bar .pf-group-body { border-left-color: color-mix(in srgb, var(--p
 body.pf-color-none .pf-ed-tag::before { display: none; }
 .pf-set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0 6px; }
 .pf-set-row > span { flex: none; white-space: nowrap; }
+/* 설정 칸의 기본 그룹: 한 줄(이름, 지금 프리셋 것, 미리 보기) + 누르면 펼쳐지는 프리셋 이름표 */
+.pf-set-bundle { margin: 6px 0 8px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor) 12%, transparent); border-radius: 10px; }
+.pf-bundle-head { display: flex; align-items: center; gap: 8px; }
+.pf-bundle-title { flex: none; font-weight: 600; }
+.pf-bundle-now { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--SmartThemeQuoteColor); }
+.pf-bundle-now.pf-bundle-none { color: inherit; opacity: .6; }
+.pf-set-bundle .menu_button { flex: none; width: auto; margin: 0; padding: 3px 12px; white-space: nowrap; }
+.pf-bundle-more > summary { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: .85em; opacity: .7; cursor: pointer; list-style: none; }
+.pf-bundle-more > summary::-webkit-details-marker { display: none; }
+.pf-bundle-more > summary > i { font-size: .8em; transition: transform .15s; }
+.pf-bundle-more[open] > summary > i { transform: rotate(180deg); }
+.pf-bundle-names { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 6px; }
+.pf-bundle-names > span { padding: 2px 9px; border-radius: 999px; font-size: .84em; background: color-mix(in srgb, var(--SmartThemeBodyColor) 7%, transparent); }
+.pf-bundle-names > span.on { background: color-mix(in srgb, var(--SmartThemeQuoteColor) 18%, transparent); color: var(--SmartThemeQuoteColor); font-weight: 600; }
+/* 실리태번 .menu_button 이 display 를 정해 hidden 속성이 먹지 않음 → 이 줄 안에선 hidden 이면 숨김 */
+.pf-set-bundle[hidden], .pf-set-bundle [hidden] { display: none !important; }
 .pf-set-row select { width: auto; min-width: 0; max-width: 100%; flex: 0 1 auto; margin: 0; }
 @media (max-width: 600px) {
     .pf-ed-fields { grid-template-columns: 1fr; }
@@ -286,7 +302,7 @@ body.pf-color-none .pf-ed-tag::before { display: none; }
 .pf-be-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--pf-color, var(--pf-line)); }
 .pf-be-none .pf-be-dot { background: transparent; border: 1px dashed var(--pf-muted); }
 .pf-be-name.text_pole { margin: 0; min-width: 0; width: 100%; box-sizing: border-box; padding: 3px 6px; font-size: .92em; background: transparent; border-color: transparent; }
-.pf-be-g:not(.pf-be-sub) > .pf-be-name { font-weight: 600; }
+.pf-be-g:not(.pf-be-sub) > .pf-be-name, .pf-be-g:not(.pf-be-sub) > .pf-be-namebox > .pf-be-name { font-weight: 600; }
 .pf-be-name.text_pole:focus { border-color: var(--pf-line); background: var(--SmartThemeBlurTintColor); }
 .pf-be-n { font-size: .78em; color: var(--pf-muted); font-variant-numeric: tabular-nums; }
 .pf-be-ic { all: unset; box-sizing: border-box; min-width: 24px; height: 24px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; font-size: .78em; color: var(--pf-muted); cursor: pointer; white-space: nowrap; }
@@ -427,6 +443,9 @@ body.pf-color-none .pf-ed-tag::before { display: none; }
 /* 바탕도: 테마가 입력칸을 흰 바탕 · 큰 둥근 모서리로 칠해 그룹 이름마다 흰 알약이 생겼음 → 평소엔 투명 (2026-11-03) */
 .pf-be .pf-be-name.text_pole:not(#pf_x) { border-color: transparent !important; box-shadow: none !important; background-color: transparent !important; border-radius: 6px !important; padding: 3px 6px !important; height: auto !important; min-height: 0 !important; }
 .pf-be :is(.pf-be-g:hover, .pf-be-sel) .pf-be-name.text_pole:not(#pf_x):not(:focus) { background-color: color-mix(in srgb, var(--SmartThemeBodyColor) 5%, transparent) !important; }
+/* 긴 이름: 위 줄의 안쪽 여백 6px 가 연필 자리(오른쪽 8px + 12px)를 덮어써서 글이 연필 밑까지 들어갔음 → 연필이 보일 때만 그만큼 비우고, 넘치면 말줄임 */
+.pf-be .pf-be-name.text_pole:not(:focus) { text-overflow: ellipsis; }
+@media (min-width: 901px) { .pf-be :is(.pf-be-g:hover, .pf-be-sel) .pf-be-name.text_pole:not(#pf_x):not(:focus) { padding-right: 26px !important; } }
 .pf-be .pf-be-name.text_pole:not(#pf_x):focus {   /* #pf_x: 테마 선택자(:not 여러 개)보다 우선 */
     background-color: var(--SmartThemeBlurTintColor) !important;
     border-color: color-mix(in srgb, var(--SmartThemeQuoteColor) 70%, transparent) !important;
@@ -672,3 +691,173 @@ body.pf-color-none .pf-ed-tag::before { display: none; }
 .pf-help-close { all: unset; position: absolute; top: -2px; right: 0; padding: 3px 6px; border-radius: 6px; cursor: pointer; opacity: .55; line-height: 1; }
 .pf-help-close:hover, .pf-help-close:focus-visible { opacity: 1; background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent); }
 @media (pointer: coarse) { .pf-help-close { padding: 8px 10px; top: -8px; right: -6px; } .pf-help-intro { padding-right: 30px; } }
+
+/* 토글 줄의 그룹 길: 위 그룹들은 좁으면 줄여(…) 보이고, 토글이 든 마지막 그룹 이름은 늘 다 보임. 아주 좁으면 마지막 이름은 잘리지 않고 줄을 바꿈 */
+.pf-be .pf-ed-tag { display: inline-flex; align-items: center; flex: 0 1 auto; max-width: 48%; min-width: 0; overflow: visible; white-space: nowrap; }
+.pf-be .pf-ed-tag[hidden] { display: none; }
+.pf-be .pf-ed-tag::before { flex: none; }
+.pf-ed-tag-up { flex: 0 1000 auto; min-width: 1.6em; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.pf-ed-tag-up[hidden] { display: none; }
+.pf-ed-tag-last { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; word-break: keep-all; line-height: 1.25; }
+
+/* 고른 그룹 보기에서 ☰ 이 무엇을 하는지 (손잡이가 보일 때만) */
+.pf-be-griphint { display: flex; align-items: center; gap: 6px; margin: -2px 0 0; font-size: .8em; color: var(--pf-muted); }
+.pf-be-griphint[hidden] { display: none; }
+
+/* 끌어서 옮기기(마우스): 옮겨지는 줄 · 놓일 그룹 · 마우스 옆 작은 표시 */
+.pf-be-carrying, .pf-be-carrying * { cursor: grabbing !important; }
+.pf-ed-row.pf-ed-carried { opacity: .45; }
+.pf-be-g.pf-be-drop-in { background: color-mix(in srgb, var(--pf-color, var(--SmartThemeQuoteColor)) 24%, transparent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--pf-color, var(--SmartThemeQuoteColor)) 80%, transparent); }
+.pf-be-ghost { position: fixed; z-index: 10000; max-width: 260px; padding: 3px 9px; border-radius: 7px; pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8em; background: var(--SmartThemeBodyColor); color: var(--SmartThemeBlurTintColor); box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }
+
+/* '이 그룹 편집' 창 크기 바꾸기(PC): 가장자리 · 아래 모서리 손잡이, 크기를 정하면 안의 두 칸이 창에 맞춰 늘고 각자 스크롤 */
+.popup .pf-rz { position: absolute; z-index: 5; touch-action: none; }
+.popup .pf-rz-w, .popup .pf-rz-e { top: 16px; bottom: 16px; width: 7px; cursor: ew-resize; }
+.popup .pf-rz-w { left: -2px; } .popup .pf-rz-e { right: -2px; }
+.popup .pf-rz-s { left: 16px; right: 16px; bottom: -2px; height: 7px; cursor: ns-resize; }
+.popup .pf-rz-sw, .popup .pf-rz-se { bottom: -2px; width: 16px; height: 16px; }
+.popup .pf-rz-sw { left: -2px; cursor: nesw-resize; } .popup .pf-rz-se { right: -2px; cursor: nwse-resize; }
+.popup .pf-rz-se::after { content: ''; position: absolute; right: 5px; bottom: 5px; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; border-radius: 0 0 3px 0; opacity: .3; }
+.popup.pf-be-resizing { user-select: none; }
+.popup.pf-be-sized .popup-body { max-height: none; min-height: 0; flex: 1 1 auto; }
+.popup.pf-be-sized .popup-content { display: flex; flex-direction: column; min-height: 0; }
+.popup.pf-be-sized .pf-be { flex: 1 1 auto; min-height: 0; }
+.popup.pf-be-sized .pf-be-panes { flex: 1 1 auto; min-height: 0; grid-auto-rows: minmax(0, 1fr); }
+.popup.pf-be-sized .pf-be-groups, .popup.pf-be-sized .pf-be-items { min-height: 0; }
+.popup.pf-be-sized .pf-be-tree, .popup.pf-be-sized .pf-be-items .pf-ed-list { flex: 1 1 0; min-height: 60px; max-height: none; }
+@media (max-width: 700px) { .popup .pf-rz { display: none; } }
+.popup.pf-be-sized .pf-be.pf-be-scope { height: auto; }
+
+/* '이 그룹 편집' 제목 아래 그룹 길: 이름을 누르면 그 그룹 편집으로 (길면 줄을 바꿔 전부 보임) */
+.pf-be-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin: -4px 0 0; font-size: .88em; }
+.pf-be-crumbs-lead { color: var(--pf-muted); margin-right: 4px; font-size: .92em; }
+.pf-be-crumb { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 2px 8px; border-radius: 6px; overflow-wrap: anywhere; }
+button.pf-be-crumb { cursor: pointer; color: var(--SmartThemeBodyColor); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--SmartThemeBodyColor) 35%, transparent); text-underline-offset: 3px; }
+button.pf-be-crumb:hover { background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
+button.pf-be-crumb:focus-visible { outline: 2px solid var(--SmartThemeQuoteColor); outline-offset: 1px; }
+button.pf-be-crumb i { font-size: .85em; color: var(--SmartThemeQuoteColor); }
+.pf-be-crumb-now { font-weight: 600; }
+.pf-be-crumb-sep { color: var(--pf-muted); }
+@media (pointer: coarse) { .pf-be-crumb { min-height: 36px; padding: 4px 10px; } }
+
+/* 토글 이름 바꾸기: 한 줄만 체크했을 때 그 줄에만 연필 · 못 고치는 이름은 어디서 온 이름인지 한 줄 */
+/* 토글 이름 바꾸기: 줄 끝에 늘 작게(휴대폰엔 마우스 올리기가 없어 늘 보이게). 못 고치는 줄은 더 흐리게, 누르면 까닭이 그 줄 아래에 */
+.pf-ed-rename { all: unset; box-sizing: border-box; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: auto; border-radius: 6px; cursor: pointer; color: var(--pf-muted); font-size: .78em; opacity: .7; }
+.pf-ed-rename:hover, .pf-ed-rename:focus-visible { opacity: 1; color: var(--SmartThemeBodyColor); background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
+.pf-ed-rename.pf-ed-rename-off { opacity: .22; cursor: help; }
+.pf-ed-rename.pf-ed-rename-off:hover, .pf-ed-rename.pf-ed-rename-off[aria-expanded="true"] { opacity: .6; }
+.pf-ed-name-text[hidden] { display: none; }
+.pf-ed-row .pf-ed-name-input.text_pole { flex: 1; min-width: 0; margin: 0; padding: 3px 6px; font-size: .95em; user-select: text; -webkit-user-select: text; }
+.pf-ed-from { flex: 1 1 100%; order: 10; margin: 0 0 2px 2.2em; font-size: .76em; color: var(--pf-muted); line-height: 1.35; word-break: keep-all; overflow-wrap: anywhere; }
+.pf-ed-from[hidden] { display: none; }
+.pf-ed-row.pf-ed-why { flex-wrap: wrap; }
+@media (pointer: coarse) { .pf-ed-rename { width: 28px; height: 34px; } }   /* 휴대폰: 누르기 좋게 높이는 두고 폭만 줄여 토글 이름 칸을 덜 뺏음 */
+@media (min-width: 901px) { .popup.pf-be-sized .pf-be-panes { grid-template-columns: minmax(340px, 40%) minmax(0, 1fr); } }   /* 창을 좁혀도 그룹 이름 칸이 남게 */
+
+/* 그룹 이름 앞 그림 문자: 고정 폭 칸에 따로 그려, 그림 문자가 있는 이름 · 없는 이름이 섞여도 단계마다 글자 시작이 같게 */
+.pf-be-namebox { display: flex; align-items: center; min-width: 0; }
+.pf-be-namebox > .pf-be-name.text_pole { flex: 1 1 auto; min-width: 0; }
+.pf-be-emo { display: none; flex: none; width: 1.3em; margin-right: -3px; text-align: left; font-size: .92em; line-height: 1; }   /* 이름 칸 안쪽 여백만큼 당겨 그림 문자 ↔ 이름 사이를 띄움 한 칸 정도로 */
+.pf-be-emo-on .pf-be-emo { display: inline-block; }
+.pf-be-namebox.pf-be-editing > .pf-be-emo { display: none; }
+.pf-name .pf-emo { display: inline-block; width: 1.3em; margin-right: .25em; text-align: left; vertical-align: top; white-space: nowrap; }
+/* 제목 아래 그룹 길: 조각 사이를 한 값으로 (버튼 안쪽 여백 + 칸 사이) */
+.pf-be-crumbs { gap: 2px 0; }
+.pf-be-crumb { padding: 2px 4px; }
+
+/* 좁은 화면: 그림 문자 칸이 붙어 깊은 단계 이름이 잘렸음 → 단계 들여쓰기를 반으로(단계마다 같은 간격은 그대로) */
+@media (max-width: 600px) { .pf-be-emo-on .pf-be-g.pf-be-sub { margin-left: calc(var(--pf-depth, 1) * 8px); } }
+
+/* ---------- 기본 그룹 안내 (목록 위): 한 줄. 아이콘, 글, 미리 보기 버튼, 닫기(×) ---------- */
+#completion_prompt_manager .pf-offer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 100%;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0 0 6px;
+    padding: 4px 4px 4px 10px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor) 8%, transparent);
+    font-size: .86em;
+    line-height: 1.3;
+}
+#completion_prompt_manager .pf-offer-icon { flex: none; font-size: .9em; color: var(--SmartThemeQuoteColor); }
+#completion_prompt_manager .pf-offer-text { flex: 1 1 auto; min-width: 0; word-break: keep-all; }
+#completion_prompt_manager .pf-offer .menu_button { flex: none; width: auto; margin: 0; padding: 3px 10px; font-size: inherit; white-space: nowrap; }
+#completion_prompt_manager .pf-offer-keep { flex: none; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: inherit; opacity: .55; cursor: pointer; }
+#completion_prompt_manager .pf-offer-keep:hover { opacity: 1; }
+.pf-be .pf-imp-head { display: flex; align-items: baseline; gap: 4px 10px; }
+.pf-be .pf-imp-head > span { flex: 1 1 auto; min-width: 0; }
+.pf-be .pf-imp-more { flex: 0 0 auto; white-space: nowrap; }
+.pf-be .pf-imp-detail { margin: 4px 0 0; padding: 0 0 0 1.1em; }
+.pf-be .pf-imp-detail[hidden] { display: none; }
+
+/* ---------- 그룹 편집 창, 휴대폰(600px 아래) ----------
+   설명 글 · 그룹 목록 · 토글 목록이 위아래로 쌓여 목록이 몇 줄만 보이고, 그룹 줄 끝 버튼 다섯 개가 이름을 밀어 잘랐음.
+   → 설명은 '설명' 버튼으로 접고, 두 목록은 탭으로 나눠 하나씩 창 높이를 다 쓰고, 그룹 줄 버튼은 ⋯ 하나로 모아 줄 아래에 펼침.
+   아래 요소들은 PC 에선 늘 숨김(PC 모양 · 동작은 그대로) */
+.pf-be .pf-be-about, .pf-be-tabs, .pf-be-acts, .pf-be-hint-m { display: none; }
+.pf-be .pf-be-g .pf-be-more { display: none; }
+.pf-be .pf-be-actions .pf-be-pick { display: none; }
+.pf-be .pf-be-picker { display: none; }
+@media (max-width: 600px) {
+    /* 창 높이는 고정, 안에서 목록만 스크롤(열린 뒤 fitEditorHeight 가 아래 버튼 줄이 보이게 더 줄임) */
+    .pf-be { position: relative; height: calc(100dvh - 150px); }
+    .pf-be .pf-ed-title { padding-right: 70px; }
+    .pf-be .pf-be-about { display: inline-flex; align-items: center; gap: 5px; position: absolute; top: 0; right: 0; padding: 5px 8px; font-size: .82em; }
+    .pf-be .pf-be-about i { font-size: .8em; transition: transform .15s ease; }
+    .pf-be .pf-be-about[aria-expanded="true"] i { transform: rotate(180deg); }
+    .pf-be:not(.pf-be-about-open) .pf-ed-summary { display: none; }
+
+    /* 탭: 그룹 · 토글 중 하나만 보임 */
+    .pf-be-tabs { display: flex; flex: none; border-bottom: 1px solid var(--pf-line); }
+    .pf-be-tab { all: unset; box-sizing: border-box; flex: 1 1 0; padding: 8px 0; margin-bottom: -1px; border-bottom: 2px solid transparent; text-align: center; font-size: .92em; color: var(--pf-muted); cursor: pointer; }
+    .pf-be-tab[aria-selected="true"] { color: var(--SmartThemeBodyColor); border-bottom-color: var(--SmartThemeQuoteColor); font-weight: 600; }
+    .pf-be-tab:focus-visible { outline: 2px solid var(--SmartThemeQuoteColor); outline-offset: -2px; }
+    .pf-be .pf-be-panes { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+    .pf-be[data-tab="groups"] .pf-be-items, .pf-be[data-tab="items"] .pf-be-groups { display: none; }
+    .pf-be .pf-be-groups, .pf-be .pf-be-items { flex: 1 1 auto; min-height: 0; }
+    .pf-be .pf-be-tree { flex: 1 1 0; min-height: 0; max-height: none; }
+    .pf-be .pf-be-items .pf-ed-list { flex: 1 1 0; min-height: 0; max-height: none; }
+
+    /* 그룹 줄: 손잡이 · 색 점 · 이름 · 개수 · ⋯ */
+    .pf-be .pf-be-g { grid-template-columns: 22px 10px minmax(0, 1fr) auto auto; }
+    .pf-be .pf-be-none { grid-template-columns: 22px 10px minmax(0, 1fr) auto 32px; }
+    .pf-be .pf-be-g > .pf-be-mv, .pf-be .pf-be-g > [data-act="sub"], .pf-be .pf-be-g > [data-act="excl"], .pf-be .pf-be-g > [data-act="del"] { display: none; }
+    .pf-be .pf-be-g .pf-be-more { display: inline-flex; min-width: 32px; height: 32px; opacity: .8; }
+    .pf-be .pf-be-g .pf-be-more[aria-expanded="true"] { opacity: 1; color: var(--SmartThemeBodyColor); background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
+    .pf-be .pf-be-acts { display: flex; flex-wrap: wrap; gap: 5px; margin: 2px 0 8px calc(var(--pf-depth, 0) * 8px + 24px); list-style: none; }
+    .pf-be-act { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: 34px; padding: 4px 10px; border: 1px solid var(--pf-line); border-radius: 7px; font-size: .86em; color: var(--SmartThemeBodyColor); cursor: pointer; white-space: nowrap; }
+    .pf-be-act:active { background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent); }
+    .pf-be-act.on { border-color: transparent; background: color-mix(in srgb, var(--pf-color, var(--SmartThemeQuoteColor)) 25%, transparent); }
+
+    /* 토글 탭: 동작 줄은 목록 아래에 늘 두고, 그룹 고르기 목록은 그 바로 위에 펼침 */
+    .pf-be-items > .pf-ed-list { order: 1; }
+    .pf-be-items > .pf-be-picker { order: 2; }
+    .pf-be-items > .pf-be-actions { order: 3; }
+    .pf-be .pf-be-actions .pf-be-hint { display: none; }
+    .pf-be .pf-be-actions.pf-be-idle .pf-be-hint-m { display: inline; font-size: 13px; line-height: 20px; color: var(--pf-muted); }
+    .pf-be .pf-be-actions:not(.pf-be-idle) .menu_button.pf-be-pick { display: inline-flex; border-color: transparent; background: color-mix(in srgb, var(--SmartThemeQuoteColor) 16%, transparent); }
+    .pf-be .pf-be-actions .menu_button.pf-be-pick[aria-expanded="true"] { background: color-mix(in srgb, var(--SmartThemeQuoteColor) 28%, transparent); }
+    .pf-be .pf-be-actions .menu_button.pf-be-put:disabled { display: none; }   /* '왼쪽에서 그룹을 고르세요'는 휴대폰에 맞지 않음, 넣을 곳은 '그룹에 넣기'로 고름 */
+    .pf-be .pf-be-picker:not([hidden]) { display: flex; flex-direction: column; flex: 0 1 auto; max-height: 38dvh; min-height: 0; border: 1px solid var(--pf-line); border-radius: 8px; overflow: hidden; }
+    .pf-be-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 2px 10px; border-bottom: 1px solid var(--pf-line); font-size: .85em; color: var(--pf-muted); }
+    .pf-be-picker-list { list-style: none; margin: 0; padding: 4px; overflow-y: auto; min-height: 0; }
+    .pf-be-pickg { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 6px 10px 6px calc(10px + var(--pf-depth, 0) * 14px); border-radius: 6px; cursor: pointer; }
+    .pf-be-pickg:active, .pf-be-pickg.pf-be-sel { background: color-mix(in srgb, var(--SmartThemeBodyColor) 8%, transparent); }
+    .pf-be-pickg .pf-be-dot { flex: none; }
+    .pf-be-pickname { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; word-break: keep-all; }
+    .pf-be-picknew { color: var(--pf-muted); }
+    .pf-be-picknew i { width: 9px; font-size: .8em; text-align: center; }
+}
+/* 휴대폰용 글과 PC 글을 같이 넣은 곳: 화면 폭에 맞는 쪽만 */
+.pf-be .pf-be-m-only { display: none; }
+@media (max-width: 600px) {
+    .pf-be .pf-be-pc-only { display: none; }
+    .pf-be .pf-be-m-only { display: inline; }
+    /* 그림 문자가 없는 그룹은 비어 있는 그림 문자 칸 때문에 색 점과 이름 사이가 크게 벌어졌음 → 빈 칸은 빼고 이름을 색 점 옆에. 단계는 들여쓰기 8px 로만 */
+    .pf-be .pf-be-emo:empty { display: none; }
+    .pf-be .pf-be-g.pf-be-sub { margin-left: calc(var(--pf-depth, 1) * 8px); }
+}

@@ -140,7 +140,7 @@ function readPresetGroups() {
     } catch { return null; }
 }
 
-/** 프리셋 파일에 보물상자(柏宝箱)가 넣어 둔 그룹 — 보물상자가 안 깔려 있어도 파일에 남아 있음. 없으면 null */
+/** 프리셋 파일의 baibaiToolkit 칸에 든 그룹(다른 그룹 도구가 프리셋에 적어 둔 것: 그 도구가 안 깔려 있어도 파일에 남아 있음). 없으면 null */
 function readBoxGroups() {
     try {
         const v = getPresetManager('openai')?.readPresetExtensionField({ path: 'baibaiToolkit' })?.presetPromptGroups;
@@ -305,9 +305,38 @@ function cleanup(container) {
         barGuests = kids.map((el, i) => ({ el, front: firstOwn < 0 || i < firstOwn })).filter(x => !x.el.classList.contains('pf-ib'));
     }
     container.querySelectorAll('.pf-toolbar').forEach(el => ownRemoved.add(el));
-    container.querySelectorAll('.pf-toolbar, li.pf-group, li.pf-empty, .pf-pos, .pf-tag, .pf-check').forEach(el => el.remove());
+    container.querySelectorAll('.pf-toolbar, .pf-offer, li.pf-group, li.pf-empty, .pf-pos, .pf-tag, .pf-check').forEach(el => el.remove());
     container.querySelectorAll('li.pf-filtered').forEach(el => el.classList.remove('pf-filtered'));
     container.querySelectorAll('li.pf-selectable').forEach(el => el.classList.remove('pf-selectable'));
+}
+
+// 복제한 토글을 원본 그룹에: 그룹은 토글 id 로 묶는데 복제본은 새 id 라 그룹 밖(그룹 사이)에 따로 떴음.
+//   누가 복제하든 남는 꼴로 알아봄: 토글 하나만 새로 생겼고, 바로 위 토글이 그룹에 들어 있고, 내용이 그 토글과 같으면 그 그룹의 원본 바로 뒤에 넣음.
+//   프리셋을 바꾸거나 여러 토글을 한꺼번에 가져온 때는(하나가 아니게 늘어남) 손대지 않음. 목록 길이가 그대로면 비교 없이 바로 돌아감
+let seenOrder = null;
+function adoptCopies(data) {
+    const pm = promptManager;
+    const order = pm?.activeCharacter ? pm.getPromptOrderForCharacter(pm.activeCharacter) : null;
+    if (!Array.isArray(order)) return false;
+    const key = presetKey(), who = pm.activeCharacter?.id ?? null, prev = seenOrder;
+    const same = prev && prev.key === key && prev.who === who;
+    if (same && prev.len === order.length) return false;
+    seenOrder = { key, who, len: order.length, ids: new Set(order.map(x => x.identifier)) };
+    if (!same || order.length !== prev.len + 1) return false;
+    const fresh = order.filter(x => !prev.ids.has(x.identifier));
+    if (fresh.length !== 1) return false;
+    const i = order.indexOf(fresh[0]);
+    if (i < 1) return false;
+    const src = order[i - 1].identifier, id = fresh[0].identifier;
+    const g = data.groups.find(x => x.members.includes(src));
+    if (!g || data.groups.some(x => x.members.includes(id))) return false;
+    const a = pm.getPromptById(src), b = pm.getPromptById(id);
+    if (!a || !b || (a.content ?? '') !== (b.content ?? '')) return false;
+    // 내용이 빈 토글(구분 줄 등)은 내용만으로는 복제인지 알 수 없어 이름이 원본 이름을 품을 때만
+    if (!a.content && !String(b.name ?? '').includes(String(a.name ?? ''))) return false;
+    g.members.splice(g.members.indexOf(src) + 1, 0, id);
+    save();
+    return true;
 }
 
 function apply() {
@@ -364,11 +393,14 @@ function apply() {
         rememberOn();
 
         const data = presetData();
+        adoptCopies(data);
         const groups = data.groups;
         const groupOf = new Map();
         groups.forEach((g, gi) => g.members.forEach(id => groupOf.set(id, { g, gi })));
 
         renderToolbar(list, groups);
+        renderOffer(list);
+        paintBundleRow();   // 설정 칸 '기본 그룹' 줄도 지금 그룹에 맞춤(가져온 뒤 되돌리기 등)
         // 그룹 보기: 실리태번 정렬 대신 자유 위치 끌기 / 원래 순서 보기: 실리태번 정렬 그대로
         setSortable(list, settings().view === 'original');
         setupFreeDrag(list);
@@ -386,7 +418,7 @@ function apply() {
 
         // 그룹 보기 (그룹 안에 그룹 가능)
         const tree = makeTree(groups);
-        const ctx = { rowById, pos, tree };
+        const ctx = { rowById, pos, tree, emoCell: hasEmo(groups) };
         const topGroups = groups.filter(g => !tree.parentOf(g));
         // 내가 정한 순서: 큰 그룹을 정한 차례대로 목록 맨 위에, 그룹에 안 든 토글은 그 아래 실제 순서대로
         const custom = isCustomLayout();
@@ -906,7 +938,7 @@ function sideBySide(bar, force = false) {
         return;
     }
     sideLast = { wrap, next, count: bar.childElementCount, spot: bar.classList.contains('pf-bar-sidespot'), side: false };
-    const foreign = bar.classList.contains('pf-bar-sidespot') && !!next && next.id !== LIST_ID && !next.classList.contains('completion_prompt_manager_footer') && !next.classList.contains('pf-toolbar') && !next.classList.contains('pf-group');
+    const foreign = bar.classList.contains('pf-bar-sidespot') && !!next && next.id !== LIST_ID && !next.classList.contains('completion_prompt_manager_footer') && !next.classList.contains('pf-toolbar') && !next.classList.contains('pf-group') && !next.classList.contains('pf-offer');
     let side = false;
     if (foreign) {
         const kids = [...bar.children].filter(k => k.offsetParent);
@@ -962,6 +994,21 @@ function watchBar() {
 const spotLabel = s => ({ top: tr`above the list`, head: tr`next to the Prompts title`, side: tr`beside other extensions' rows`, bottom: tr`at the very bottom of the list` })[s] || s;
 
 /** 그룹 관계(상위/하위)를 다루는 도우미 */
+// 이름 앞 그림 문자(이모지)와 나머지. 그림 문자가 있는 이름 · 없는 이름이 섞이면 글자 시작 자리가 들쭉날쭉해서
+//   그림 문자를 고정 폭 칸에 따로 그려 맞춤(저장된 이름은 그대로). 칸에는 원래 띄움까지 넣어 글 전체(textContent)는 이름과 같게
+const EMO_HEAD = /^(\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic})*)(\s*)(\S[\s\S]*)$/u;
+function splitName(name) {
+    const text = String(name ?? ''), m = text.match(EMO_HEAD);
+    return m ? { emo: m[1], sep: m[2], rest: m[3] } : { emo: '', sep: '', rest: text };
+}
+const hasEmo = groups => groups.some(g => splitName(g.name).emo);
+/** 프롬프트 목록 그룹 머리의 이름 칸 안쪽: 그림 문자 칸(어느 그룹에든 그림 문자가 있으면 없는 이름도 빈 칸) + 나머지 */
+function nameHtml(name, emoCell) {
+    const { emo, sep, rest } = splitName(name);
+    if (!emoCell) return escapeHtml(name);
+    return `<span class="pf-emo">${escapeHtml(emo + sep)}</span>${escapeHtml(rest)}`;
+}
+
 function makeTree(groups) {
     const byId = new Map(groups.map(g => [g.id, g]));
     const parentOf = g => {
@@ -1130,7 +1177,7 @@ function buildGroup(g, ctx, depth) {
     head.innerHTML = `
         <span class="pf-caret fa-solid ${open ? 'fa-chevron-down' : 'fa-chevron-right'}"></span>
         ${subCount ? '<span class="pf-folder fa-solid fa-folder-tree"></span>' : ''}
-        <span class="pf-name">${escapeHtml(g.name)}</span>
+        <span class="pf-name">${nameHtml(g.name, ctx.emoCell)}</span>
         <span class="pf-btn pf-one${exclusive ? '' : ' pf-one-off'}" role="button" tabindex="0" aria-pressed="${exclusive}" title="${escapeHtml(exclusive ? tr`Only one toggle in this group can be on. Click to turn off.` : tr`Click to allow only one toggle on in this group`)}">${escapeHtml(tr`Pick 1`)}</span>
         ${groupSets(g).length ? `<span class="pf-btn pf-setchip" role="button" tabindex="0" title="${escapeHtml((activeSetOf(g)?.name || tr`All`) + ' · ' + tr`Toggle set to turn on. Click to change.`)}">${escapeHtml(activeSetOf(g)?.name || tr`All`)}<i class="fa-solid fa-caret-down"></i></span>` : ''}
         <span class="pf-count">${enabledCount}/${items.length}</span>
@@ -2355,7 +2402,25 @@ function remapGroups(groups, srcNames = {}) {
 }
 
 /** 맞춘 결과: 몇 개 그대로 · 이름으로 맞춤 · 없음 · 새 토글 넣음 */
-const remapStats = r => tr`${r.stats.kept} toggles matched · ${r.stats.byName} matched by name · ${r.stats.missing} not in this preset · ${r.stats.placed} new toggles placed next to their neighbors · ${r.stats.free} left outside groups`;
+/** 맞춘 결과 한 줄: 그룹에 든 토글 수 · 그룹 밖에 남은 수. 자세한 수(0인 것은 뺌)는 '자세히'로 펼침 */
+function renderRemapStats(box, r) {
+    const inGroups = new Set(r.groups.flatMap(g => g.members)).size;
+    const lines = [
+        [r.stats.kept, tr`Matched as is: ${r.stats.kept}`],
+        [r.stats.byName, tr`Matched by name: ${r.stats.byName}`],
+        [r.stats.placed, tr`New toggles put in the group next to them: ${r.stats.placed}`],
+        [r.stats.missing, tr`Not in this preset: ${r.stats.missing}`],
+    ].filter(([n]) => n > 0);
+    const open = box.querySelector('.pf-imp-more')?.getAttribute('aria-expanded') === 'true';
+    const head = r.stats.free ? tr`${inGroups} toggles went into groups, and ${r.stats.free} stay outside groups.` : tr`${inGroups} toggles went into groups.`;
+    box.innerHTML = `<div class="pf-imp-head"><span>${escapeHtml(head)}</span>${lines.length ? `<button type="button" class="pf-tb pf-imp-more" aria-expanded="${open}">${escapeHtml(tr`Details`)}</button>` : ''}</div>
+        <ul class="pf-imp-detail"${open ? '' : ' hidden'}>${lines.map(([, t]) => `<li>${escapeHtml(t)}</li>`).join('')}</ul>`;
+    box.querySelector('.pf-imp-more')?.addEventListener('click', ev => {
+        const btn = ev.currentTarget, now = btn.getAttribute('aria-expanded') !== 'true';
+        btn.setAttribute('aria-expanded', String(now));
+        box.querySelector('.pf-imp-detail').hidden = !now;
+    });
+}
 
 function exportGroups() {
     // 토글 이름도 같이 — 프리셋 새 버전에서 id 가 바뀌어도 이름으로 찾게
@@ -2386,10 +2451,73 @@ function importGroups() {
     input.click();
 }
 
+// 프리셋 이름에서 버전 숫자를 뺀 줄기: 같은 프리셋의 다른 버전끼리 같음
+const presetStem = s => nfcName(s).toLowerCase().replace(/[\s_\-.]*v?\d+(?:\.\d+)*\s*$/i, '').replace(/[\d.]+/g, '').trim();
+
+// ---------- 기본 제공 그룹 (bundled-groups.json: 토글이 많은 프리셋 몇 개에 맞춰 둔 그룹 · 토글 이름, 프롬프트 본문은 없음) ----------
+// 파일은 처음 필요할 때 한 번만 받아 둠. 못 받으면 빈 목록으로 두고 다시 묻지 않음
+let bundleLoad = null, bundleList = null;
+function loadBundle() {
+    bundleLoad ||= fetch(new URL('bundled-groups.json', import.meta.url))
+        .then(r => (r.ok ? r.json() : null))
+        .then(j => (Array.isArray(j?.presets) ? j.presets : []))
+        .catch(() => [])
+        .then(list => { bundleList = list.map(b => ({ ...b, stem: presetStem(b.preset) })); return bundleList; });
+    return bundleLoad;
+}
+/** 이 프리셋에 맞는 기본 그룹: 이름이 같은 것, 없으면 버전만 다른 것 */
+function bundleFor(name) {
+    if (!bundleList?.length) return null;
+    const n = nfcName(name), stem = presetStem(name);
+    const exact = bundleList.find(b => nfcName(b.preset) === n);
+    if (exact || !stem) return exact || null;
+    // 같은 계열이 여럿이면 버전이 더 새 것
+    return bundleList.filter(b => b.stem === stem).sort((x, y) => y.preset.localeCompare(x.preset, undefined, { numeric: true }))[0] || null;
+}
+const bundleSource = b => ({ key: '\u0000bundle', label: `${b.preset} (${tr`${b.groups.length} groups`})`, bundled: true, load: () => ({ groups: b.groups, names: b.names || {} }) });
+// 기본 그룹을 가져오면 그룹 id 가 그대로 남음 → 기본 그룹 id 가 다 있으면 이미 쓰는 중
+const usesBundle = (groups, b) => { const ids = new Set(groups.map(g => g.id)); return b.groups.every(g => ids.has(g.id)); };
+const bundlePicked = key => !!settings().bundlePick?.[key];
+function pickBundle(key, how) {
+    (settings().bundlePick ||= {})[key] = how;
+    saveSettingsDebounced();
+    document.querySelectorAll(`#${CONTAINER_ID} .pf-offer`).forEach(el => el.remove());
+}
+async function useBundle(b) {
+    const key = presetKey();
+    const before = JSON.stringify(presetData().groups);
+    // 바로 덮지 않고 가져오기 창으로: 맞춘 결과를 보고 고친 뒤 가져옴(가져오면 알림의 '되돌리기'로 예전 그룹으로)
+    await openGroupEditor({ sources: [bundleSource(b)] });
+    if (presetKey() === key && JSON.stringify(presetData().groups) !== before) pickBundle(key, 'bundled');
+    paintBundleRow();
+}
+/** 프롬프트 목록 위 한 줄: 이 프리셋에 맞춘 기본 그룹이 있고, 아직 고르지 않았을 때만 */
+function renderOffer(list) {
+    const key = presetKey();
+    if (bundlePicked(key)) return;
+    if (!bundleList) {
+        loadBundle().then(() => { const cur = document.getElementById(LIST_ID); if (cur && presetKey() === key) renderOffer(cur); });
+        return;
+    }
+    const b = bundleFor(key);
+    const groups = presetData().groups;
+    if (!b || usesBundle(groups, b)) return;
+    list.parentElement.querySelectorAll(':scope > .pf-offer').forEach(el => el.remove());
+    const box = document.createElement('div');
+    box.className = 'pf-offer';
+    box.innerHTML = `<i class="fa-solid fa-layer-group pf-offer-icon" aria-hidden="true"></i>
+        <span class="pf-offer-text">${escapeHtml(tr`Ready-made groups for this preset: ${b.groups.length}`)}</span>
+        <button type="button" class="menu_button pf-offer-use">${escapeHtml(tr`Preview`)}</button>
+        <button type="button" class="pf-offer-keep" aria-label="${escapeHtml(groups.length ? tr`Keep my groups` : tr`No thanks`)}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`;
+    box.querySelector('.pf-offer-use').addEventListener('click', () => useBundle(b));
+    box.querySelector('.pf-offer-keep').addEventListener('click', () => pickBundle(key, groups.length ? 'mine' : 'none'));
+    list.before(box);
+}
+
 /** 다른 프리셋(예: 예전 버전)의 그룹을 지금 프리셋으로 — 이름이 비슷한 프리셋이 먼저 */
 async function importFromPreset() {
     const here = presetKey();
-    const stem = s => nfcName(s).toLowerCase().replace(/[\s_\-.]*v?\d+(?:\.\d+)*\s*$/i, '').replace(/[\d.]+/g, '').trim();
+    const stem = presetStem;
     // 프리셋 파일에만 있는 그룹(settings 에 사본이 없는 것)도 모음
     const found = new Map();
     let names = [];
@@ -2402,10 +2530,12 @@ async function importFromPreset() {
         .map(([k]) => ({ k, n: groupsOf(k).length, near: stem(k) && stem(k) === stem(here) }))
         .sort((a, b) => (b.near - a.near) || (a.near ? b.k.localeCompare(a.k, undefined, { numeric: true }) : a.k.localeCompare(b.k)));   // 같은 이름 프리셋은 최신 버전 먼저
     const box = readBoxGroups();
-    if (!list.length && !box) return toastr.info(tr`No other preset has groups yet.`, tr`Prompt Folders`);
+    await loadBundle();
+    const bundled = bundleFor(here);
+    if (!list.length && !box && !bundled) return toastr.info(tr`No other preset has groups yet.`, tr`Prompt Folders`);
     const namesOf = from => { try { return Object.fromEntries((getPresetManager('openai')?.getCompletionPresetByName(from)?.prompts || []).map(p => [p.identifier, p.name || ''])); } catch { return {}; } };   // 없으면 id 로만
-    // 이 프리셋 파일에 보물상자 그룹이 있으면 맨 위에
-    await openGroupEditor({ sources: [...(box ? [boxSource(box)] : []), ...list.map(x => ({ key: x.k, label: `${x.k} — ${tr`${x.n} groups`}`, near: x.near, load: () => ({ groups: groupsOf(x.k), names: namesOf(x.k) }) }))] });
+    // 맨 위에 기본 제공 그룹, 그다음 이 프리셋 파일에 다른 그룹 도구가 적어 둔 그룹
+    await openGroupEditor({ sources: [...(bundled ? [bundleSource(bundled)] : []), ...(box ? [boxSource(box)] : []), ...list.map(x => ({ key: x.k, label: `${x.k} — ${tr`${x.n} groups`}`, near: x.near, load: () => ({ groups: groupsOf(x.k), names: namesOf(x.k) }) }))] });
 }
 
 /** 그룹 색 고르기: 서로 어울리는 견본 10개 + 자동(이모지·차례) + 직접 고르기 */
@@ -2697,6 +2827,194 @@ function fitEditorHeight(root) {
     }
 }
 
+// '이 그룹 편집' 창 크기 바꾸기(PC): 왼쪽 · 오른쪽 · 아래 가장자리와 아래 두 모서리를 끌어서, 크기는 브라우저(localStorage)에 기억.
+//   실리태번 창은 화면 가운데에 놓이므로 가장자리를 끈 만큼 양쪽이 같이 늘어남 → 끈 거리의 두 배로 바꿔야 가장자리가 마우스를 따라옴.
+//   좁은 화면(700px 아래)은 지금 그대로(크기 손잡이 없음, 기억한 크기도 안 씀)
+const ED_SIZE_KEY = 'promptFolders.editorSize';
+const ED_MIN_W = 760, ED_MIN_H = 460;   // 이보다 좁으면 왼쪽 그룹 이름 칸이 버튼들에 밀려 안 보이고, 낮으면 아래 저장 버튼이 가려짐(640 폭에서 그룹 이름이 사라진 것을 그림으로 봄)
+const edNarrow = () => matchMedia('(max-width: 700px)').matches;
+const readEdSize = () => { try { return JSON.parse(localStorage.getItem(ED_SIZE_KEY) || 'null'); } catch { return null; } };
+const writeEdSize = (size) => { try { localStorage.setItem(ED_SIZE_KEY, JSON.stringify(size)); } catch { /* 저장소가 막혀 있으면 이번만 */ } };
+const edMax = () => ({ w: innerWidth - 32, h: innerHeight - 32 });   // 실리태번 창의 최대(화면 - 2em)와 같게
+function applyEdSize(popup, size) {
+    if (!size || edNarrow()) {
+        ['width', 'max-width', 'height', 'max-height'].forEach(k => popup.style.removeProperty(k));
+        popup.classList.remove('pf-be-sized');
+        return;
+    }
+    const m = edMax();
+    const w = Math.max(Math.min(ED_MIN_W, m.w), Math.min(size.w, m.w));
+    const h = Math.max(Math.min(ED_MIN_H, m.h), Math.min(size.h, m.h));
+    // 이 창 폭은 CSS 가 !important 로 정해 둬서 같은 힘으로 덮음
+    popup.style.setProperty('width', `${w}px`, 'important');
+    popup.style.setProperty('max-width', 'none', 'important');
+    popup.style.setProperty('height', `${h}px`, 'important');
+    popup.style.setProperty('max-height', 'none', 'important');
+    popup.classList.add('pf-be-sized');
+}
+function wireEditorResize(root) {
+    const popup = root.closest('.popup');
+    if (!popup || popup.querySelector('.pf-rz')) return;
+    applyEdSize(popup, readEdSize());
+    for (const edge of ['w', 'e', 's', 'sw', 'se']) {
+        const grip = document.createElement('div');
+        grip.className = `pf-rz pf-rz-${edge}`;
+        if (edge === 'se') grip.title = tr`Drag to resize`;
+        popup.append(grip);
+        grip.addEventListener('pointerdown', ev => {
+            if (ev.button !== 0 || edNarrow()) return;
+            ev.preventDefault(); ev.stopPropagation();
+            const r = popup.getBoundingClientRect(), x0 = ev.clientX, y0 = ev.clientY;
+            // 가운데 놓인 쪽(가로 · 세로)은 두 배로
+            const kx = Math.abs((r.left + r.right) / 2 - innerWidth / 2) < 4 ? 2 : 1;
+            const ky = Math.abs((r.top + r.bottom) / 2 - innerHeight / 2) < 4 ? 2 : 1;
+            grip.setPointerCapture?.(ev.pointerId);
+            popup.classList.add('pf-be-resizing');
+            const move = e2 => {
+                const dx = e2.clientX - x0, dy = e2.clientY - y0;
+                const w = edge.includes('e') ? r.width + dx * kx : edge.includes('w') ? r.width - dx * kx : r.width;
+                const h = edge.includes('s') ? r.height + dy * ky : r.height;
+                applyEdSize(popup, { w, h });
+            };
+            const up = () => {
+                grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
+                popup.classList.remove('pf-be-resizing');
+                const b = popup.getBoundingClientRect();
+                writeEdSize({ w: Math.round(b.width), h: Math.round(b.height) });
+            };
+            grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+        });
+    }
+}
+
+// 토글 이름이 스크립트 확장의 스크립트 안 사전으로 바뀌어 보이는지(extension_settings.tavern_helper 칸): 켜진 스크립트(전역 · 이 프리셋) 본문에 "원래 이름": 꼴이 있으면 그 스크립트 이름.
+//   그런 사전은 스크립트 코드 속 글이고 그 스크립트를 만든 도구가 다시 넣을 때 통째로 새로 써서, 여기서 고치면 망가지거나 덮어써짐 → 고치지 않고 알려 줌
+//   편집 창을 열 때 모든 줄을 한 번에 가려야 해서(연필을 흐리게 할지), 줄마다 스크립트 본문 전부(수 MB)를 훑지 않고
+//   켜진 스크립트 본문을 한 번만 훑어 이 줄들의 "이름": 꼴이 있는지 모아 둠. 스크립트 본문 · 이름들이 그대로면 모은 것을 다시 씀
+let scriptKeyCache = null;
+// 본문의 ": 자리마다 앞쪽 따옴표까지를 후보로. 이름 안 따옴표는 \" 로 적히므로 \ 가 붙은 따옴표는 지나쳐 더 앞 것까지 보되,
+//   가장 긴 이름보다 길어지면 멈춤(따옴표를 \" 로 적은 JSON 글이 통째로 든 스크립트에서 후보가 끝없이 길어져 창이 멈췄음)
+function collectKeys(text, name, needles, maxLen, found) {
+    for (let p = text.indexOf('":'); p !== -1; p = text.indexOf('":', p + 2)) {
+        let q = text.lastIndexOf('"', p - 1);
+        while (q !== -1 && p + 2 - q <= maxLen) {
+            const key = text.slice(q, p + 2);
+            if (needles.has(key) && !found.has(key)) found.set(key, name);
+            if (text[q - 1] !== '\\') break;
+            q = text.lastIndexOf('"', q - 1);
+        }
+    }
+}
+function scriptRenamer(names) {
+    const th = extension_settings.tavern_helper?.script;
+    if (!th) return () => null;
+    const flat = (items, on) => (items || []).flatMap(x => x?.type === 'folder' ? flat(x.scripts, on && x.enabled !== false) : [{ name: x?.name, content: x?.content, on: on && x?.enabled !== false }]);
+    const enabled = th.enabled || {};
+    const pool = [];
+    if (enabled.global !== false) pool.push(...flat(th.scripts, true));
+    if ((enabled.presets || []).includes(presetKey())) pool.push(...flat(oai_settings.extensions?.tavern_helper?.scripts, true));
+    const used = pool.filter(x => x.on && typeof x.content === 'string');
+    const needleOf = raw => JSON.stringify(String(raw).trim()) + ':';
+    const needles = new Set(names.filter(Boolean).map(needleOf));
+    const sig = [...needles].join('\n');
+    const same = scriptKeyCache && scriptKeyCache.sig === sig && scriptKeyCache.used.length === used.length
+        && scriptKeyCache.used.every((x, i) => x.content === used[i].content && x.name === used[i].name);
+    if (!same) {
+        const found = new Map(), maxLen = Math.max(0, ...[...needles].map(x => x.length));
+        for (const x of used) collectKeys(x.content, x.name, needles, maxLen, found);
+        scriptKeyCache = { used, sig, found };
+    }
+    const { found } = scriptKeyCache;
+    return raw => raw ? found.get(needleOf(raw)) ?? null : null;
+}
+
+// 실리태번 길(설정 저장)만으로는 프리셋 파일의 이름이 그대로라, 다른 프리셋을 골랐다 돌아오면 옛 이름으로 돌아감.
+//   그룹을 프리셋 파일에 적을 때와 같은 길로 그 파일의 이 토글 이름 칸만 바꿈(저장 안 한 다른 프리셋 수정은 파일에 넣지 않음)
+async function renameInPresetFile(id, name) {
+    try {
+        const pm = getPresetManager('openai'), preset = pm?.getCompletionPresetByName?.(presetKey());
+        const entry = preset?.prompts?.find(x => x.identifier === id);
+        if (!entry || entry.name === name) return;
+        entry.name = name;
+        await pm.savePreset(presetKey(), preset, { skipUpdate: true });
+    } catch (err) {
+        console.warn('[Prompt Folders] rename in preset file failed', err);
+    }
+}
+
+// 창 위로 터치 받기: 다른 스크립트가 문서(document)에 capture 로 건 처리기는 창 안 터치도 먼저 받음.
+//   떠 있는 버튼을 좌표로만 가리는 처리기가 창 뒤 자기 자리의 touchstart 를 preventDefault 해서, 그 자리에 놓인 창 버튼이 눌리지 않았고(클릭이 안 생김)
+//   창 뒤에서 그 버튼의 메뉴가 열렸음. → 창이 열린 동안, 창 안에서 시작한 누르기는 window(capture, 가장 먼저)에서
+//   좌표를 화면 밖으로 가리고 preventDefault · 전파 멈추기를 빈 함수로 덮어 둠. 창 요소(dialog)의 capture 에서 덮은 것을 지워
+//   창 안 우리 처리기(끌어 고르기 · 순서 바꾸기 · 버튼)는 원래 값으로 받음. 창을 닫으면 풂
+const SHIELD_START = ['pointerdown', 'touchstart', 'mousedown'];
+const SHIELD_GUARD = ['touchend'];   // 끝 터치를 preventDefault 해도 클릭이 사라짐(막기만 풀고 좌표는 그대로 둠)
+const SHIELD_KEYS = ['preventDefault', 'stopPropagation', 'stopImmediatePropagation', 'clientX', 'clientY', 'pageX', 'pageY', 'screenX', 'screenY', 'x', 'y', 'offsetX', 'offsetY', 'touches', 'targetTouches', 'changedTouches'];
+/**
+ * 그룹 편집 창이 열린 동안 창 위를 덮는 다른 떠 있는 것(다른 스크립트가 맨 위 층에 띄운 버튼 · 창)을 잠깐 숨긴다. 창을 닫으면 되돌림.
+ * 실리태번이 띄운 창(이 창에서 연 확인 창)과 알림은 그대로 둔다.
+ */
+function keepDialogOnTop(root) {
+    const hidden = new Map();
+    const hide = el => { if (hidden.has(el)) return; hidden.set(el, [el.style.getPropertyValue('visibility'), el.style.getPropertyPriority('visibility')]); el.style.setProperty('visibility', 'hidden', 'important'); };
+    const check = () => {
+        const dlg = root.closest('dialog') || root.closest('.popup');
+        if (!dlg) return;
+        const r = dlg.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const ours = el => dlg.contains(el) || !!el.closest('dialog.popup, .popup, #toast-container');
+        const over = el => { const b = el.getBoundingClientRect(); return b.width && b.height && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top; };
+        // 맨 위 층에 뜬 것(popover)은 창보다 나중에 뜨면 창을 덮는다
+        let pops = [];
+        try { pops = [...document.querySelectorAll(':popover-open')]; } catch { pops = []; }
+        for (const el of pops) if (!ours(el) && over(el)) hide(el);
+        // 그 밖에 창 자리에서 실제로 맨 위에 잡히는 것
+        const xs = [r.left + 12, r.left + r.width / 2, r.right - 12], ys = [r.top + 12, r.top + r.height / 2, r.bottom - 12];
+        for (const x of xs) for (const y of ys) {
+            let el = document.elementFromPoint(x, y);
+            if (!el || ours(el) || el === document.documentElement || el === document.body) continue;
+            while (el.parentElement && el.parentElement !== document.body && !ours(el.parentElement)) el = el.parentElement;
+            hide(el);
+        }
+    };
+    const timer = setInterval(check, 500);
+    setTimeout(check, 50);
+    return () => { clearInterval(timer); for (const [el, [v, pri]] of hidden) { if (v) el.style.setProperty('visibility', v, pri); else el.style.removeProperty('visibility'); } hidden.clear(); };
+}
+function shieldDialogInput(root) {
+    const dlg = root.closest('dialog');
+    if (!dlg) return () => {};
+    const noop = () => {};
+    const far = -1e5;
+    const farTouches = ev => [...(ev.changedTouches || [])].map(t => ({ identifier: t.identifier, target: t.target, clientX: far, clientY: far, pageX: far, pageY: far, screenX: far, screenY: far }));
+    const hide = ev => {
+        const def = (k, value) => Object.defineProperty(ev, k, { value, configurable: true });
+        ['preventDefault', 'stopPropagation', 'stopImmediatePropagation'].forEach(k => def(k, noop));
+        if (!SHIELD_START.includes(ev.type)) return;
+        ['clientX', 'clientY', 'pageX', 'pageY', 'screenX', 'screenY', 'x', 'y', 'offsetX', 'offsetY'].forEach(k => { if (k in ev) def(k, far); });
+        if ('touches' in ev) { const ts = farTouches(ev); def('touches', ts); def('targetTouches', ts); def('changedTouches', ts); }
+    };
+    const inside = ev => ev.target instanceof Node && ev.target !== dlg && dlg.contains(ev.target);
+    const onWindow = ev => { if (inside(ev)) hide(ev); };
+    const onDialog = ev => { SHIELD_KEYS.forEach(k => { if (Object.prototype.hasOwnProperty.call(ev, k)) delete ev[k]; }); };
+    const types = [...SHIELD_START, ...SHIELD_GUARD];
+    types.forEach(t => {
+        window.addEventListener(t, onWindow, { capture: true, passive: true });   // 우리는 막지 않으므로 스크롤을 기다리게 하지 않게
+        dlg.addEventListener(t, onDialog, { capture: true, passive: true });
+    });
+    let on = true;
+    const off = () => {
+        if (!on) return;
+        on = false;
+        types.forEach(t => {
+            window.removeEventListener(t, onWindow, { capture: true });
+            dlg.removeEventListener(t, onDialog, { capture: true });
+        });
+    };
+    dlg.addEventListener('close', off, { once: true });
+    return off;
+}
+
 async function openGroupEditor({ focusId = null, addNew = false, newParent = null, auto = false, sources = null, scopeId = null } = {}) {
     const pm = promptManager;
     if (!pm?.activeCharacter) return;
@@ -2714,13 +3032,17 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
     // 가져오기: 고른 곳의 그룹을 이 프리셋에 맞춘 결과로 시작 — 어떻게 맞췄는지 토글마다 표시
     const imp = sources?.length ? sources : null;
     let impSrc = imp?.[0], impRes = null;
-    // 같은 프리셋의 다른 버전(이름에서 버전 숫자만 다름)을 따로 묶어 위에
+    // 기본 제공 그룹을 맨 위에, 같은 프리셋의 다른 버전(이름에서 버전 숫자만 다름)을 그다음에 따로 묶음
     const impOptions = () => {
         const opt = x => `<option value="${imp.indexOf(x)}">${e(x.label)}</option>`;
-        const near = imp.filter(x => x.near), rest = imp.filter(x => !x.near);
-        if (!near.length || !rest.length) return imp.map(opt).join('');
+        const parts = [
+            [tr`Ready-made`, imp.filter(x => x.bundled)],
+            [tr`Other versions of this preset`, imp.filter(x => !x.bundled && x.near)],
+            [tr`Other presets`, imp.filter(x => !x.bundled && !x.near)],
+        ].filter(([, xs]) => xs.length);
+        if (parts.length < 2) return imp.map(opt).join('');
         const head = t => `<option disabled>── ${e(t)} ──</option>`;   // optgroup 은 브라우저마다 글꼴이 달라서 보통 줄로
-        return head(tr`Other versions of this preset`) + near.map(opt).join('') + head(tr`Other presets`) + rest.map(opt).join('');
+        return parts.map(([t, xs]) => head(t) + xs.map(opt).join('')).join('');
     };
     const runImport = () => { const s = impSrc.load(); impRes = remapGroups(s.groups, s.names); return impRes.groups; };
     // 자동 그룹 초안: 「그룹 없는 토글만」이면 남은 토글을 먼저 기존 그룹에 (fitInto: 토글 → { group, why })
@@ -2741,9 +3063,13 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
     const custom = new Set();   // 안에서 순서를 직접 바꾼 그룹 id
 
     const root = document.createElement('div');
+    const scoped = !!scopeId;   // '이 그룹 편집'으로 열었는지 (창 모양 · 크기 기억). 다루는 범위(scopeId)는 창 안에서 위 · 아래 그룹으로 바꿀 수 있음
+    const scopeStart = scopeId;
     root.className = 'pf-editor pf-be' + (scopeId ? ' pf-be-scope' : '');
     root.innerHTML = `
-        <h3 class="pf-ed-title">${e(imp ? (imp.length === 1 && imp[0].key === '\u0000box' ? tr`Bring groups from 柏宝箱 (BaiBai Box)` : tr`Bring groups from another preset`) : auto ? tr`Auto-group` : scopeId ? tr`Edit this group` : tr`Edit groups`)}</h3>
+        <h3 class="pf-ed-title">${e(imp ? (imp.length === 1 && imp[0].key === '\u0000box' ? tr`Bring groups from 柏宝箱 (BaiBai Box)` : imp.length === 1 && imp[0].bundled ? tr`Use ready-made groups` : tr`Bring groups from another preset`) : auto ? tr`Auto-group` : scopeId ? tr`Edit this group` : tr`Edit groups`)}</h3>
+        <button type="button" class="pf-tb pf-be-about" aria-expanded="false"><span>${e(tr`About`)}</span><i class="fa-solid fa-chevron-down"></i></button>
+        ${scoped ? `<nav class="pf-be-crumbs" aria-label="${e(tr`Group to edit`)}"></nav>` : ''}
         <div class="pf-ed-summary"></div>
         ${imp ? `${imp.length > 1 ? `<select class="text_pole pf-imp-from" aria-label="${e(tr`Bring from`)}">${impOptions()}</select>` : ''}
         <div class="pf-imp-stats"></div>` : ''}
@@ -2753,6 +3079,10 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
             <button type="button" class="pf-ed-chip" data-m="all" role="radio">${e(tr`Regroup everything`)}</button>
         </div>` : ''}
         <div class="pf-be-trans" hidden><button type="button" class="pf-be-trans-run"><i class="fa-solid fa-language"></i><span>${e(tr`Group names in Korean`)}</span></button><div class="pf-be-trans-how" role="radiogroup" aria-label="${e(tr`How to translate`)}"><button type="button" class="pf-ed-chip" role="radio" data-how="machine">${e(tr`Machine translation`)}</button><button type="button" class="pf-ed-chip" role="radio" data-how="ai">${e(tr`AI`)}</button></div><small class="pf-be-trans-note"></small><div class="pf-be-trans-eng" role="radiogroup" aria-label="${e(tr`Translator`)}" hidden>${MT_ENGINES.filter(([id]) => ['google', 'bing', 'yandex', 'deepl'].includes(id) || mtReady().some(x => x[0] === id)).map(([id, name]) => { const ok = mtReady().some(x => x[0] === id); return `<button type="button" class="pf-ed-chip${ok ? '' : ' pf-mt-off'}" role="radio" data-eng="${e(id)}"${ok ? '' : ` title="${e(tr`Add your ${name} key in SillyTavern's Translate extension to use it.`)}"`}>${e(name)}</button>`; }).join('')}</div><div class="pf-be-trans-conn" hidden>${aiPickersHtml()}</div></div>
+        <div class="pf-be-tabs" role="tablist">
+            <button type="button" class="pf-be-tab" role="tab" data-tab="groups" aria-selected="true">${e(tr`Groups`)}</button>
+            <button type="button" class="pf-be-tab" role="tab" data-tab="items" aria-selected="false">${e(tr`Toggles`)}</button>
+        </div>
         <div class="pf-be-panes">
             <section class="pf-be-groups">
                 <div class="pf-be-head"><b>${e(tr`Groups`)}</b><button type="button" class="pf-tb pf-be-add"><i class="fa-solid fa-plus"></i> ${e(tr`New group`)}</button></div>
@@ -2769,19 +3099,42 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
                     ${auto ? `<button type="button" class="pf-ed-chip" data-f="changed" role="radio">${e(tr`Changed this time`)}</button>` : ''}
                 </div>
                 <div class="pf-be-actions">
-                    <span class="pf-be-hint">${e(matchMedia('(pointer: coarse)').matches ? tr`Pick many: long-press, then drag` : tr`Pick many: drag · Shift+click for a range`)}</span>
+                    <span class="pf-be-hint">${e(matchMedia('(pointer: coarse)').matches ? tr`Pick many: long-press, then drag` : tr`Pick many: drag up or down · Shift+click for a range · Drag onto a group on the left to move`)}</span>
+                    <span class="pf-be-hint-m">${e(tr`Long-press and drag to pick many.`)}</span>
                     <span class="pf-ed-count"></span>
+                    <button type="button" class="menu_button pf-be-pick" aria-expanded="false">${e(tr`Put in a group`)}</button>
                     <button type="button" class="menu_button pf-be-put"></button>
                     <button type="button" class="menu_button pf-be-out">${e(tr`Remove from group`)}</button>
                     <button type="button" class="pf-tb pf-be-clear">${e(tr`Clear`)}</button>
                 </div>
+                <div class="pf-be-picker" hidden>
+                    <div class="pf-be-picker-head"><span>${e(tr`Pick a group to put them in`)}</span><button type="button" class="pf-tb pf-be-picker-close">${e(tr`Close`)}</button></div>
+                    <ul class="pf-be-picker-list" role="listbox" aria-label="${e(tr`Groups`)}"></ul>
+                </div>
+                <div class="pf-be-griphint" hidden><i class="fa-solid fa-grip-lines"></i><span class="pf-be-pc-only">${e(tr`Drag to change the order inside this group (for toggles in a sub-group, pick that group on the left)`)}</span><span class="pf-be-m-only">${e(tr`Drag to change the order inside this group (for toggles in a sub-group, pick that group in the Groups tab)`)}</span></div>
                 <ul class="pf-ed-list" role="listbox" aria-multiselectable="true"></ul>
             </section>
         </div>`;
     const treeEl = root.querySelector('.pf-be-tree'), list = root.querySelector('.pf-ed-list');
+    const crumbs = root.querySelector('.pf-be-crumbs');
     const count = root.querySelector('.pf-ed-count'), putBtn = root.querySelector('.pf-be-put'), outBtn = root.querySelector('.pf-be-out');
     const summary = root.querySelector('.pf-ed-summary');
-    // 한자 · 가나 그룹 이름 → 한국어 (가져온 보물상자 그룹, 중국어 프리셋에서 자동으로 지은 이름 등)
+    // 휴대폰(600px 아래): 위 설명 글이 세 줄을 차지해 목록이 거의 안 보였음 → '설명' 버튼으로 그 자리에서 펼치고 접음(PC 는 늘 보임, 버튼 숨김)
+    const aboutBtn = root.querySelector('.pf-be-about');
+    aboutBtn.addEventListener('click', () => {
+        const open = aboutBtn.getAttribute('aria-expanded') !== 'true';
+        aboutBtn.setAttribute('aria-expanded', String(open));
+        root.classList.toggle('pf-be-about-open', open);
+    });
+    // 휴대폰: 그룹 목록과 토글 목록이 위아래로 쌓여 둘 다 몇 줄만 보였음 → 탭으로 나눠 하나씩 창 높이를 다 씀.
+    //   탭을 바꿀 땐 목록을 다시 그리지 않고 어느 쪽을 보일지만 바꿈(CSS 가 data-tab 으로 숨김). PC 는 탭을 숨기고 둘 다 보임
+    const showTab = name => {
+        root.dataset.tab = name;
+        root.querySelectorAll('.pf-be-tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+    };
+    root.querySelectorAll('.pf-be-tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+    showTab('groups');
+    // 한자 · 가나 그룹 이름 → 한국어 (다른 도구에서 가져온 그룹, 중국어 프리셋에서 자동으로 지은 이름 등)
     const transBox = root.querySelector('.pf-be-trans');
     const transNote = transBox.querySelector('.pf-be-trans-note');
     const transRun = transBox.querySelector('.pf-be-trans-run');
@@ -2825,12 +3178,16 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
             toastr.error(`${tr`Group names in Korean`}: ${String(err?.message || err)}`, tr`Prompt Folders`);
         } finally { transRun.classList.remove('pf-busy'); paintTrans(); }
     });
-    const setSummary = text => { summary.textContent = text; };
+    // 휴대폰은 탭 화면이라 '왼쪽 · 오른쪽' 말이 맞지 않음 → 그런 글은 휴대폰용 글을 같이 넣고 CSS 가 화면 폭에 맞는 쪽만 보임
+    const setSummary = (text, phone = null) => {
+        if (!phone) { summary.textContent = text; return; }
+        summary.innerHTML = `<span class="pf-be-pc-only">${e(text)}</span><span class="pf-be-m-only">${e(phone)}</span>`;
+    };
     // 기존 그룹에 넣은 것 · 새 그룹 수 안내
     const intoNote = () => { const fresh = draft.filter(g => !isOld(g)).length; return tr`${fitInto.size} leftover toggles go into existing groups and ${fresh} new groups are made. Changes are marked New — pick "Changed this time" to see only them. Fix anything, then create.`; };
     const ungroupedCount = () => { const g = new Set(data.groups.flatMap(x => x.members)); return order.filter(x => !g.has(x.id)).length; };
     const noneLeft = () => auto && mode === 'free' && !ungroupedCount();
-    setSummary(imp && impSrc.key === '\u0000box' ? tr`These are the groups the preset maker saved in this preset file with 柏宝箱 (BaiBai Box). Fix anything here, then bring. The current groups of this preset are replaced.` : imp ? tr`Toggles are matched by the same id first, then by the same name. A toggle new in this preset joins a group when the toggles before and after it are in that group. Fix anything here, then bring. The current groups of this preset are replaced.` : noneLeft() ? tr`Every toggle is already in a group, so there is nothing to group. Pick "Regroup everything" to start over.` : auto ? (mode === 'free' && fitInto.size ? intoNote() : plan.length ? tr`Grouped by divider toggles and similar names. Fix names, move toggles, then create.` : tr`Couldn't find anything to group automatically in this preset. Try regrouping with AI.`) : tr`Pick a group on the left, pick toggles on the right, then put them in. Up to two levels.`);
+    setSummary(imp && impSrc.key === '\u0000box' ? tr`These are the groups the preset maker saved in this preset file with 柏宝箱 (BaiBai Box). Fix anything here, then bring. The current groups of this preset are replaced.` : imp ? tr`Toggles are matched by the same id first, then by the same name. A toggle new in this preset joins a group when the toggles before and after it are in that group. Fix anything here, then bring. The current groups of this preset are replaced.` : noneLeft() ? tr`Every toggle is already in a group, so there is nothing to group. Pick "Regroup everything" to start over.` : auto ? (mode === 'free' && fitInto.size ? intoNote() : plan.length ? tr`Grouped by divider toggles and similar names. Fix names, move toggles, then create.` : tr`Couldn't find anything to group automatically in this preset. Try regrouping with AI.`) : tr`Pick a group on the left, pick toggles on the right, then put them in. Up to two levels.`, imp || auto || noneLeft() ? null : tr`Make groups in the Groups tab, then check toggles in the Toggles tab and put them in with Put in a group. Use Sub-group under ⋯ to make a group inside a group.`);
 
     const tree = () => makeTree(draft);
     const groupOf = id => draft.find(g => g.members.includes(id)) || null;
@@ -2866,6 +3223,52 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
     };
     const colorOf = g => { const t = tree(); return groupColor(g, t.indexOf(g), t); };
 
+    // 제목 아래 그룹 길(전체 › 위 그룹 › … › 지금 그룹): 이름을 누르면 그 그룹을 다루는 범위로 그 자리에서 바뀜.
+    //   하위 그룹에서 연 창에서 위 그룹을 손보려고 창을 닫고 다시 열어야 했음. 초안(draft)은 늘 프리셋의 그룹 전부라 범위는 보이는 것만 바꿈
+    function renderCrumbs() {
+        if (!crumbs) return;
+        const t = tree();
+        const end = draft.find(x => x.id === scopeStart) || draft.find(x => x.id === scopeId) || null;
+        const steps = [{ id: '', name: tr`All groups` }, ...(end ? t.path(end).map(g => ({ id: g.id, name: g.name || tr`(no name)` })) : [])];
+        const cur = steps.findIndex(x => x.id === (scopeId || ''));
+        crumbs.innerHTML = `<span class="pf-be-crumbs-lead">${e(tr`Click a name to edit that group:`)}</span>`
+            + steps.map((x, i) => {
+                const sep = i ? '<span class="pf-be-crumb-sep">›</span>' : '';
+                if (i === cur) return `${sep}<span class="pf-be-crumb pf-be-crumb-now" aria-current="true">${e(x.name)}</span>`;
+                const up = i === cur - 1 ? '<i class="fa-solid fa-arrow-turn-up"></i>' : '';
+                return `${sep}<button type="button" class="pf-be-crumb" data-scope="${e(x.id)}">${up}${e(x.name)}</button>`;
+            }).join('');
+    }
+    function setScope(id) {
+        scopeId = id || null;
+        const t = tree(), top = draft.find(x => x.id === scopeId);
+        const picked = draft.find(x => x.id === sel);
+        // 범위를 좁혀서 고른 그룹이 범위 밖이 되면 그 범위의 맨 위 그룹을 고름 (넓힐 땐 그대로)
+        if (top && picked && !t.path(picked).includes(top)) sel = top.id;
+        renderTree(); refreshTags(); refilter();
+    }
+    crumbs?.addEventListener('click', ev => {
+        const b = ev.target.closest('button[data-scope]');
+        if (b) setScope(b.dataset.scope);
+    });
+    // 휴대폰(600px 아래): 그룹 줄 끝 버튼 다섯 개가 이름 칸을 밀어 이름이 잘렸음 → 줄엔 ⋯ 하나만 두고, 누르면 그 줄 아래에 이름 있는 버튼 줄을 펼침.
+    //   버튼은 줄 끝 버튼과 같은 data-act 라 아래 누르기 처리를 그대로 씀. PC 에선 ⋯ 과 펼친 줄을 CSS 로 숨김
+    let openActs = null;
+    const actsHtml = (g, scopeRoot, depth) => {
+        const btn = (act, label, extra = '') => `<button type="button" class="pf-be-act${act === 'excl' && g.exclusive ? ' on' : ''}" data-act="${act}"${extra}>${e(label)}</button>`;
+        const move = scopeRoot && g === scopeRoot ? '' : btn('up', tr`Up`) + btn('down', tr`Down`);
+        return `<li class="pf-be-acts" data-for="${e(g.id)}" style="--pf-depth:${depth}">${move}${btn('sub', tr`Sub-group`)}${btn('excl', tr`Pick 1`, ` aria-pressed="${!!g.exclusive}"`)}${btn('del', tr`Delete`)}</li>`;
+    };
+    function toggleActs(id) {
+        treeEl.querySelector('.pf-be-acts')?.remove();
+        treeEl.querySelectorAll('.pf-be-more[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+        openActs = openActs === id ? null : id;
+        const g = openActs && draft.find(x => x.id === openActs);
+        const li = g && treeEl.querySelector(`.pf-be-g[data-g="${CSS.escape(g.id)}"]`);
+        if (!li) { openActs = null; return; }
+        li.insertAdjacentHTML('afterend', actsHtml(g, scopeId ? draft.find(x => x.id === scopeId) : null, li.style.getPropertyValue('--pf-depth') || 0));
+        li.querySelector('.pf-be-more').setAttribute('aria-expanded', 'true');
+    }
     function renderTree() {
         updateTrans();
         const t = tree();
@@ -2877,16 +3280,18 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
             return `<li class="pf-be-g${sel === g.id ? ' pf-be-sel' : ''}${top ? '' : ' pf-be-sub'}" data-g="${e(g.id)}" role="option" aria-selected="${sel === g.id}" style="--pf-color:${colorOf(g)};--pf-depth:${depth}">
                 <span class="pf-be-grip" title="${e(tr`Drag to reorder`)}"><i class="fa-solid fa-grip-lines"></i></span>
                 <span class="pf-be-dot"></span>
-                <input type="text" class="text_pole pf-be-name" value="${e(g.name)}" placeholder="${e(tr`Group name`)}" aria-label="${e(tr`Group name`)}">
+                <span class="pf-be-namebox"><span class="pf-be-emo" aria-hidden="true">${e(splitName(g.name).emo)}</span><input type="text" class="text_pole pf-be-name" value="${e(splitName(g.name).rest)}" placeholder="${e(tr`Group name`)}" aria-label="${e(tr`Group name`)}"></span>
                 <span class="pf-be-n">${auto && mode === 'free' ? (isOld(g) ? (() => { const k = g.members.filter(id => origOf.get(id) !== g.id).length; return k ? `<span class="pf-new-badge" title="${e(tr`Toggles added to this group this time`)}">+${k}</span>` : ''; })() : `<span class="pf-new-badge pf-new-word" title="${e(tr`A group made this time`)}">${e(tr`New`)}</span>`) : ''}${n}</span>
                 ${scopeRoot && g === scopeRoot ? '<span class="pf-be-mv"></span>' : `<span class="pf-be-mv"><button type="button" class="pf-be-ic" data-act="up" title="${e(tr`Move group up`)}" aria-label="${e(tr`Move group up`)}"><i class="fa-solid fa-chevron-up"></i></button><button type="button" class="pf-be-ic" data-act="down" title="${e(tr`Move group down`)}" aria-label="${e(tr`Move group down`)}"><i class="fa-solid fa-chevron-down"></i></button></span>`}
                 <button type="button" class="pf-be-ic" data-act="sub" title="${e(tr`New group inside`)}" aria-label="${e(tr`New group inside`)}"><i class="fa-solid fa-folder-plus"></i></button>
                 <button type="button" class="pf-be-ic${g.exclusive ? ' on' : ''}" data-act="excl" title="${e(tr`Only one on`)}" aria-pressed="${!!g.exclusive}" aria-label="${e(tr`Only one on`)}">${e(tr`Pick 1`)}</button>
                 <button type="button" class="pf-be-ic" data-act="del" title="${e(tr`Ungroup`)}" aria-label="${e(tr`Ungroup`)}"><i class="fa-solid fa-xmark"></i></button>
-            </li>`;
+                <button type="button" class="pf-be-ic pf-be-more" data-act="more" aria-expanded="${openActs === g.id}" aria-label="${e(tr`More for this group`)}"><i class="fa-solid fa-ellipsis"></i></button>
+            </li>${openActs === g.id ? actsHtml(g, scopeRoot, depth) : ''}`;
         };
         const free = order.filter(x => !groupOf(x.id)).length;
         const branch = (g, depth, seen = new Set()) => seen.has(g) ? '' : (seen.add(g), row(g, depth) + t.childrenOf(g).sort(bySpot).map(k => branch(k, depth + 1, seen)).join(''));
+        treeEl.classList.toggle('pf-be-emo-on', hasEmo(draft));
         treeEl.innerHTML = tops.map(g => branch(g, 0)).join('')
             + `<li class="pf-be-g pf-be-none${sel === '' ? ' pf-be-sel' : ''}" data-g="" role="option" aria-selected="${sel === ''}"><span class="pf-be-grip pf-be-grip-none"></span><span class="pf-be-dot"></span><span class="pf-be-label">${e(tr`Not in a group`)}</span><span class="pf-be-n">${free}</span></li>`;
         if (!draft.length) treeEl.insertAdjacentHTML('afterbegin', `<li class="pf-be-empty">${e(tr`No groups yet. Add one with + New group.`)}</li>`);
@@ -2925,18 +3330,42 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
     treeEl.addEventListener('pointerup', endGDrag);
     treeEl.addEventListener('pointercancel', endGDrag);
     const focusName = id => setTimeout(() => treeEl.querySelector(`[data-g="${CSS.escape(id)}"] .pf-be-name`)?.focus(), 30);
+    // 그림 문자는 따로 그려 두고, 이름을 고치는 동안만 칸에 이름 전체(그림 문자 포함)를 넣음 → 그림 문자도 고칠 수 있게
+    treeEl.addEventListener('focusin', ev => {
+        const inp = ev.target.closest('.pf-be-name'), box = inp?.parentElement;
+        const g = inp && draft.find(x => x.id === inp.closest('[data-g]').dataset.g);
+        if (!g || box.classList.contains('pf-be-editing')) return;
+        box.classList.add('pf-be-editing');
+        inp.value = g.name;
+    });
+    treeEl.addEventListener('focusout', ev => {
+        const inp = ev.target.closest('.pf-be-name'), box = inp?.parentElement;
+        const g = inp && draft.find(x => x.id === inp.closest('[data-g]').dataset.g);
+        if (!g || !box.classList.contains('pf-be-editing')) return;
+        box.classList.remove('pf-be-editing');
+        const { emo, rest } = splitName(g.name);
+        box.querySelector('.pf-be-emo').textContent = emo;
+        inp.value = rest;
+        treeEl.classList.toggle('pf-be-emo-on', hasEmo(draft));
+    });
     treeEl.addEventListener('input', ev => {
         const inp = ev.target.closest('.pf-be-name'); if (!inp) return;
         const g = draft.find(x => x.id === inp.closest('[data-g]').dataset.g); if (g) { g.name = inp.value; refreshTags(); updateActions(); }
     });
     treeEl.addEventListener('click', ev => {
         if (ev.target.closest('.pf-be-grip')) return;   // 손잡이는 끌기 전용
-        const li = ev.target.closest('[data-g]'); if (!li) return;
-        const g = draft.find(x => x.id === li.dataset.g);
+        const acts = ev.target.closest('.pf-be-acts');   // 휴대폰 ⋯ 로 펼친 버튼 줄: 그 위 그룹 줄의 버튼과 같게 처리
+        const li = acts || ev.target.closest('[data-g]'); if (!li) return;
+        const g = draft.find(x => x.id === (acts ? acts.dataset.for : li.dataset.g));
         const act = ev.target.closest('[data-act]')?.dataset.act;
+        if (act === 'more' && g) { toggleActs(g.id); return; }
         if ((act === 'up' || act === 'down') && g) { stepDraft(g, act === 'up' ? -1 : 1); return; }
         if (act === 'sub' && g) { const k = addGroup(g.id); if (selected.size) putInto(k); renderTree(); refilter(); focusName(k.id); return; }
-        if (act === 'excl' && g) { g.exclusive = !g.exclusive; const b = ev.target.closest('[data-act]'); b.classList.toggle('on', !!g.exclusive); b.setAttribute('aria-pressed', String(!!g.exclusive)); return; }   // 다시 그리지 않음(깜빡임 없게)
+        if (act === 'excl' && g) {   // 다시 그리지 않음(깜빡임 없게). 줄 끝 버튼과 펼친 줄 버튼을 같이
+            g.exclusive = !g.exclusive;
+            treeEl.querySelectorAll(`[data-g="${CSS.escape(g.id)}"] [data-act="excl"], [data-for="${CSS.escape(g.id)}"] [data-act="excl"]`).forEach(b => { b.classList.toggle('on', !!g.exclusive); b.setAttribute('aria-pressed', String(!!g.exclusive)); });
+            return;
+        }
         if (act === 'del' && g) {
             // 확인 · 취소 창을 띄운 뒤 풂 (마우스 · 터치 똑같이)
             (async () => {
@@ -2944,10 +3373,12 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
                 if (!ok) return;
                 draft = ungroupFrom(draft, g);
                 if (sel === g.id) sel = null;
+                if (openActs === g.id) openActs = null;
                 renderTree(); refreshTags(); refilter();
             })();
             return;
         }
+        if (acts) return;
         // 고르기는 표시만 바꿈(목록을 다시 그리지 않아 깜빡이지 않음) — 이름 칸을 누르면 바로 편집, 고른 그룹을 한 번 더 누르면 풀림
         const next = ev.target.closest('.pf-be-name') ? li.dataset.g : (sel === li.dataset.g ? null : li.dataset.g);
         if (next !== sel) {
@@ -2959,23 +3390,51 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
     });
     root.querySelector('.pf-be-add').addEventListener('click', () => { const g = addGroup(scopeId && draft.some(x => x.id === scopeId) ? scopeId : null); if (selected.size) putInto(g); renderTree(); refilter(); focusName(g.id); });
 
+    // 토글 이름 바꾸기: 줄을 누르는 건 고르기(체크)라 이름 바꾸기는 줄 끝 연필 버튼으로만.
+    //   예전엔 한 줄만 체크하면 그 줄에 연필 · 못 고치는 까닭이 생겨, 고르기만 하려 해도 누를 때마다 떴음.
+    //   화면 이름이 스크립트 안 사전에서 온 것 등 못 고치는 줄은 연필을 흐리게 두고, 누르면 까닭을 그 줄 아래에 펼침
+    const scripted = scriptRenamer(order.map(it => getPrompt(it.id)?.name));
+    const blockWhy = new Map();
+    const renameBlock = id => {
+        if (!blockWhy.has(id)) {
+            const p = getPrompt(id), from = p && !p.marker ? scripted(p.name) : null;
+            blockWhy.set(id, !p ? tr`This toggle is not in the preset.` : p.marker ? tr`This is a SillyTavern slot, so its name can't be changed.` : from ? tr`This name is shown by the "${from}" script. Its names are written inside the script's code, so they can't be changed here.` : '');
+        }
+        return blockWhy.get(id);
+    };
+    const renameButton = id => {
+        const why = renameBlock(id);
+        return `<button type="button" class="pf-ed-rename${why ? ' pf-ed-rename-off' : ''}" title="${e(why || tr`Rename toggle`)}" aria-label="${e(why || tr`Rename toggle`)}"${why ? ' aria-expanded="false"' : ''}><i class="fa-solid fa-pencil"></i></button>`;
+    };
     // 토글 목록 — 고르기는 예전 편집 창과 같음 (누르기 · Shift 범위 · 끌어 칠하기 · 폰은 길게 누른 뒤 끌기)
     for (const it of order) {
         const li = document.createElement('li');
         li.className = 'pf-ed-row' + (it.divider ? ' pf-ed-div' : '') + (it.on ? '' : ' pf-ed-off');
         li.dataset.id = it.id;
         li.setAttribute('role', 'option');
-        li.innerHTML = `<span class="pf-ed-grip" title="${e(tr`Drag to reorder`)}"><i class="fa-solid fa-grip-lines"></i></span><input type="checkbox" tabindex="-1"><span class="pf-ed-pos">#${it.pos}</span><span class="pf-ed-name-text">${e(it.name)}</span><span class="pf-ed-how" hidden></span><span class="pf-new-badge pf-new-word pf-ed-new" hidden>${e(tr`New`)}</span><span class="pf-ed-tag"></span>`;
+        li.innerHTML = `<span class="pf-ed-grip" title="${e(tr`Drag to reorder`)}"><i class="fa-solid fa-grip-lines"></i></span><input type="checkbox" tabindex="-1"><span class="pf-ed-pos">#${it.pos}</span><span class="pf-ed-name-text">${e(it.name)}</span><small class="pf-ed-from" hidden></small><span class="pf-ed-how" hidden></span><span class="pf-new-badge pf-new-word pf-ed-new" hidden>${e(tr`New`)}</span><span class="pf-ed-tag"></span>${renameButton(it.id)}`;
         list.append(li);
     }
     const rows = [...list.children];
     const rowOf = new Map(rows.map(li => [li.dataset.id, li]));
+    // 그룹 길: 한 덩이 글로 두면 줄 끝에서 잘려 정작 토글이 든 마지막 그룹 이름이 안 보였음 → 위 그룹들과 마지막 이름을 나눠, 좁으면 위 그룹들만 줄임
+    const fillTag = (tag, names) => {
+        const up = document.createElement('span'), end = document.createElement('span');
+        up.className = 'pf-ed-tag-up';
+        up.textContent = names.length > 1 ? names.slice(0, -1).join(' › ') + ' › ' : '';   // 끝 띄움까지 글로 둬서 조각 사이가 모두 같은 띄움
+        up.hidden = names.length < 2;
+        end.className = 'pf-ed-tag-last';
+        end.textContent = names.at(-1);
+        tag.replaceChildren(up, end);
+        tag.title = names.join(' › ');
+    };
     function refreshTags() {
         const t = tree();
+        renderCrumbs();
         rows.forEach(li => {
             const g = groupOf(li.dataset.id), tag = li.querySelector('.pf-ed-tag');
             tag.hidden = !g;
-            if (g) { tag.style.setProperty('--pf-color', colorOf(g)); tag.textContent = t.path(g).map(y => y.name || tr`(no name)`).join(' › '); }
+            if (g) { tag.style.setProperty('--pf-color', colorOf(g)); fillTag(tag, t.path(g).map(y => y.name || tr`(no name)`)); }
             const how = g && impRes?.how[li.dataset.id], hw = li.querySelector('.pf-ed-how');
             hw.hidden = !how;
             hw.textContent = how === 'name' ? tr`by name` : how === 'placed' ? tr`new toggle` : '';
@@ -2999,7 +3458,52 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
         putBtn.disabled = !g || !selected.size;
         outBtn.disabled = !selected.size;
         root.querySelector('.pf-be-actions').classList.toggle('pf-be-idle', !selected.size);
+        if (!selected.size && picker && !picker.hidden) showPicker(false);
     }
+    // 못 고치는 줄의 흐린 연필: 까닭을 그 줄 아래에 펼치고 한 번 더 누르면 접음 (휴대폰엔 마우스 올리기가 없어 title 만으론 안 보임)
+    function toggleWhy(li) {
+        const btn = li.querySelector('.pf-ed-rename'), from = li.querySelector('.pf-ed-from');
+        const open = from.hidden;
+        from.textContent = open ? renameBlock(li.dataset.id) : '';
+        from.hidden = !open;
+        li.classList.toggle('pf-ed-why', open);
+        btn.setAttribute('aria-expanded', String(open));
+    }
+    // 실리태번이 프롬프트 편집 창에서 저장할 때와 같은 길: 이름을 바꾸고 목록을 다시 그린 뒤 저장 (그룹은 id 로 묶여 그대로)
+    function startRename(li) {
+        const id = li.dataset.id, p = getPrompt(id), nameEl = li.querySelector('.pf-ed-name-text');
+        if (!p || renameBlock(id) || li.querySelector('.pf-ed-name-input')) return;
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'text_pole pf-ed-name-input';
+        input.value = p.name ?? '';
+        input.setAttribute('aria-label', tr`Rename toggle`);
+        nameEl.hidden = true;
+        nameEl.after(input);
+        input.focus(); input.select();
+        let done = false;
+        const finish = keep => {
+            if (done) return; done = true;
+            const v = input.value.trim();
+            input.remove(); nameEl.hidden = false;
+            if (!keep || !v || v === p.name) return;
+            p.name = v;
+            nameEl.textContent = v;
+            const it = order[at.get(id)]; if (it) it.name = v;
+            promptManager.render();
+            promptManager.saveServiceSettings();
+            renameInPresetFile(id, v);
+        };
+        input.addEventListener('keydown', ev => {
+            if (ev.key === 'Enter' || ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); finish(ev.key === 'Enter'); }
+        });
+        input.addEventListener('blur', () => finish(true));
+    }
+    list.addEventListener('click', ev => {
+        const b = ev.target.closest('.pf-ed-rename'); if (!b) return;
+        const li = b.closest('.pf-ed-row');
+        if (b.classList.contains('pf-ed-rename-off')) toggleWhy(li); else startRename(li);
+    });
     let last = null, paint = null, press = null;
     const changed = () => updateActions();
     const rangeTo = (idx, on) => { const [a, b] = [Math.min(last, idx), Math.max(last, idx)]; for (let i = a; i <= b; i++) if (!rows[i].hidden) setRow(rows[i], on); };
@@ -3034,6 +3538,7 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
     list.addEventListener('pointerdown', ev => {
         const li = ev.target.closest('.pf-ed-row');
         if (!li || ev.button !== 0) return;
+        if (ev.target.closest('.pf-ed-rename, .pf-ed-name-input')) return;   // 이름 바꾸기는 줄 고르기 · 끌기와 따로
         const idx = rows.indexOf(li);
         if (ev.pointerType !== 'mouse') {
             press = { li, idx, x: ev.clientX, y: ev.clientY, long: false };
@@ -3041,10 +3546,99 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
             return;
         }
         ev.preventDefault();
-        const on = !selected.has(li.dataset.id);
-        if (ev.shiftKey && last != null) rangeTo(idx, on); else { setRow(li, on); paint = on; }
+        const before = new Set(selected), on = !selected.has(li.dataset.id);
+        if (ev.shiftKey && last != null) rangeTo(idx, on); else { setRow(li, on); paint = on; startCarry(li, before, ev); }
         last = idx; changed();
     });
+    // 끌어서 옮기기(마우스만): 줄을 누른 채 위아래로 끌면 지금처럼 여러 줄 체크, 왼쪽 그룹 목록 쪽으로 목록을 벗어나면 옮기기로 바뀜.
+    //   누른 줄이 체크돼 있었으면 체크한 줄 전부, 아니면 누른 줄 하나만 옮김. 그룹 줄이 아닌 곳에 놓으면 체크 상태까지 누르기 전으로 되돌림
+    //   (휴대폰은 좌우가 좁아 위아래 칠하기와 구분이 안 되므로 넣지 않음. 터치는 위의 길게 누르기 길로만 감)
+    let carry = null;
+    function startCarry(li, before, ev) {
+        carry = { li, before, wasOn: before.has(li.dataset.id), moving: false, ids: [], target: null, ghost: null, x: ev.clientX, y: ev.clientY, raf: 0 };
+        document.addEventListener('pointermove', carryMove);
+        document.addEventListener('pointerup', carryEnd);
+        document.addEventListener('pointercancel', carryCancel);
+    }
+    const leftList = (x, y) => treeEl.contains(document.elementFromPoint(x, y)) || x < list.getBoundingClientRect().left;
+    function beginCarry() {
+        paint = null;   // 옮기는 동안엔 줄 칠하기 멈춤
+        const { before, wasOn, li } = carry;
+        // 비스듬히 끌면 왼쪽 목록에 닿기 전에 지나간 줄이 칠해짐 → 그 줄들은 빼고, 누른 줄 하나(체크된 줄을 눌렀으면 누르기 전에 체크돼 있던 줄 전부)만
+        const ids = wasOn ? [...before] : [li.dataset.id];
+        carry.ids = ids.sort((p, q) => (at.get(p) ?? 1e9) - (at.get(q) ?? 1e9));
+        rows.forEach(row => setRow(row, before.has(row.dataset.id)));
+        changed();
+        carry.ids.forEach(id => rowOf.get(id)?.classList.add('pf-ed-carried'));
+        carry.moving = true;
+        root.classList.add('pf-be-carrying');
+        const ghost = document.createElement('div');
+        ghost.className = 'pf-be-ghost';
+        ghost.style.left = '0px'; ghost.style.top = '0px';
+        // 창 안쪽 칸은 넘친 것을 잘라서 그 밖(왼쪽 그룹 목록 바깥)에서는 표시가 잘렸음 → 창(dialog)에 바로 붙임
+        (root.closest('.popup') || root).append(ghost);
+        // 창에 transform 이 걸리면 fixed 기준이 화면이 아니라 창이 됨 → 0,0 에 놓아 본 자리만큼 빼서 마우스 옆에 맞춤
+        const r0 = ghost.getBoundingClientRect();
+        carry.ghost = { el: ghost, dx: r0.left, dy: r0.top };
+        carry.label = ids.length === 1 ? nameOf(ids[0]) : tr`${ids.length} toggles`;
+        carryScroll();
+    }
+    function carryMove(ev) {
+        if (!carry) return;
+        carry.x = ev.clientX; carry.y = ev.clientY;
+        if (!carry.moving) { if (!leftList(ev.clientX, ev.clientY)) return; beginCarry(); }
+        const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('.pf-be-g[data-g]');
+        const target = over && treeEl.contains(over) ? over : null;
+        if (target !== carry.target) { carry.target?.classList.remove('pf-be-drop-in'); target?.classList.add('pf-be-drop-in'); carry.target = target; }
+        const g = target && draft.find(x => x.id === target.dataset.g);
+        const where = !target ? '' : target.dataset.g === '' ? tr`Not in a group` : (g?.name || tr`(no name)`);
+        const { el, dx, dy } = carry.ghost;
+        el.textContent = where ? `${carry.label} → ${where}` : carry.label;
+        el.style.left = `${ev.clientX + 14 - dx}px`;
+        el.style.top = `${ev.clientY + 12 - dy}px`;
+    }
+    // 그룹이 많아 목록이 스크롤될 때: 위 · 아래 끝 가까이 끌고 있으면 그쪽으로 굴림
+    function carryScroll() {
+        if (!carry?.moving) return;
+        const r = treeEl.getBoundingClientRect(), edge = 28;
+        if (carry.x >= r.left && carry.x <= r.right) {
+            if (carry.y < r.top + edge) treeEl.scrollTop -= 10;
+            else if (carry.y > r.bottom - edge) treeEl.scrollTop += 10;
+        }
+        carry.raf = requestAnimationFrame(carryScroll);
+    }
+    function stopCarry() {
+        document.removeEventListener('pointermove', carryMove);
+        document.removeEventListener('pointerup', carryEnd);
+        document.removeEventListener('pointercancel', carryCancel);
+        if (!carry) return null;
+        const done = carry; carry = null;
+        cancelAnimationFrame(done.raf);
+        done.target?.classList.remove('pf-be-drop-in');
+        done.ghost?.el.remove();
+        rows.forEach(row => row.classList.remove('pf-ed-carried'));
+        root.classList.remove('pf-be-carrying');
+        return done;
+    }
+    function carryEnd() {
+        const done = stopCarry();
+        if (done?.moving && done.target) dropInto(done.target.dataset.g, done.ids);
+    }
+    function carryCancel() { stopCarry(); }
+    // 끌어 놓은 토글을 그 그룹에 (그룹 없음이면 그룹에서 뺌). 체크는 옮긴 줄만 풂(체크 안 된 줄 하나를 옮겼으면 다른 체크는 그대로)
+    function dropInto(gid, ids) {
+        if (!ids.length) return;
+        if (gid === '') draft.forEach(x => { x.members = x.members.filter(id => !ids.includes(id)); });
+        else {
+            const g = draft.find(x => x.id === gid);
+            const todo = new Set(ids.filter(id => g && !g.members.includes(id)));
+            if (!todo.size) return;
+            putInto(g, todo);
+        }
+        ids.forEach(id => setRow(rowOf.get(id), false));
+        last = null;
+        renderTree(); refreshTags(); refilter();
+    }
     list.addEventListener('touchmove', ev => {
         if (!press?.long || paint === null) return;
         ev.preventDefault();
@@ -3062,9 +3656,9 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
     list.addEventListener('click', ev => ev.preventDefault());
 
     // 넣기 · 빼기: 고른 토글을 다른 그룹에서 빼고 고른 그룹에 (실제 순서대로)
-    function putInto(g) {
-        const ids = [...selected].sort((p, q) => (at.get(p) ?? 1e9) - (at.get(q) ?? 1e9));
-        draft.forEach(x => { x.members = x.members.filter(id => !selected.has(id)); });
+    function putInto(g, pick = selected) {
+        const ids = [...pick].sort((p, q) => (at.get(p) ?? 1e9) - (at.get(q) ?? 1e9));
+        draft.forEach(x => { x.members = x.members.filter(id => !pick.has(id)); });
         // 순서를 직접 바꾼 그룹은 그 순서 뒤에 붙이고, 아니면 실제 순서대로
         g.members = custom.has(g.id) ? [...g.members, ...ids] : [...g.members, ...ids].sort((p, q) => (at.get(p) ?? 1e9) - (at.get(q) ?? 1e9));
     }
@@ -3072,8 +3666,46 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
     putBtn.addEventListener('click', () => { const g = draft.find(x => x.id === sel); if (!g || !selected.size) return; putInto(g); afterMove(); });
     outBtn.addEventListener('click', () => { if (!selected.size) return; draft.forEach(x => { x.members = x.members.filter(id => !selected.has(id)); }); afterMove(); });
     root.querySelector('.pf-be-clear').addEventListener('click', () => { rows.forEach(li => setRow(li, false)); changed(); });
+    // 휴대폰: 넣을 그룹은 다른 탭(그룹)에 있어 '고른 그룹에 넣기'만으론 탭을 오가야 했음 → 체크한 뒤 '그룹에 넣기'를 누르면
+    //   동작 줄 바로 위에 그룹 목록을 펼쳐 거기서 고름. 맨 아래 '그룹 만들기'는 위 '+ 그룹 만들기'와 같이 체크한 토글을 넣은 새 그룹
+    const pickBtn = root.querySelector('.pf-be-pick'), picker = root.querySelector('.pf-be-picker');
+    const pickList = picker.querySelector('.pf-be-picker-list');
+    function pickerRows() {
+        const t = tree(), scopeRoot = scopeId ? draft.find(x => x.id === scopeId) : null;
+        const tops = scopeRoot ? [scopeRoot] : draft.filter(g => !t.parentOf(g)).sort(bySpot);
+        const out = [], seen = new Set();
+        const walk = (g, depth) => {
+            if (seen.has(g)) return;
+            seen.add(g); out.push([g, depth]);
+            t.childrenOf(g).sort(bySpot).forEach(k => walk(k, depth + 1));
+        };
+        tops.forEach(g => walk(g, 0));
+        return out.map(([g, depth]) => `<li><button type="button" class="pf-be-pickg${g.id === sel ? ' pf-be-sel' : ''}" data-pick="${e(g.id)}" style="--pf-color:${colorOf(g)};--pf-depth:${depth}"><span class="pf-be-dot"></span><span class="pf-be-pickname">${e(g.name || tr`(no name)`)}</span><span class="pf-be-n">${t.allItems(g).length}</span></button></li>`).join('')
+            + `<li><button type="button" class="pf-be-pickg pf-be-picknew" data-pick="+"><i class="fa-solid fa-plus"></i><span class="pf-be-pickname">${e(tr`New group`)}</span></button></li>`;
+    }
+    function showPicker(open) {
+        picker.hidden = !open;
+        pickBtn.setAttribute('aria-expanded', String(open));
+        if (open) pickList.innerHTML = pickerRows();
+    }
+    pickBtn.addEventListener('click', () => showPicker(picker.hidden));
+    picker.querySelector('.pf-be-picker-close').addEventListener('click', () => showPicker(false));
+    pickList.addEventListener('click', ev => {
+        const b = ev.target.closest('[data-pick]');
+        if (!b || !selected.size) return;
+        if (b.dataset.pick === '+') {
+            const g = addGroup(scopeId && draft.some(x => x.id === scopeId) ? scopeId : null);
+            putInto(g); showPicker(false); afterMove();
+            showTab('groups'); focusName(g.id);
+            return;
+        }
+        const g = draft.find(x => x.id === b.dataset.pick);
+        if (!g) return;
+        putInto(g); showPicker(false); afterMove();
+    });
 
     const search = root.querySelector('.pf-search input');
+    const gripHint = root.querySelector('.pf-be-griphint');
     // 「이 그룹 편집」은 그 그룹 토글만 보이게 시작 (다른 토글을 넣으려면 「전체」)
     let filter = scopeId ? 'mine' : 'all';
     function refilter() {
@@ -3091,6 +3723,7 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
         const seq = reorder ? [...g.members.map(id => rowOf.get(id)).filter(Boolean), ...rows.filter(li => !direct.has(li.dataset.id))] : rows;
         if (seq.some((li, i) => list.children[i] !== li)) list.append(...seq);
         rows.forEach(li => li.classList.toggle('pf-ed-direct', direct.has(li.dataset.id)));
+        gripHint.hidden = !reorder || !g.members.length;
         root.querySelectorAll('.pf-be-filter .pf-ed-chip').forEach(c => c.setAttribute('aria-checked', String(c.dataset.f === filter)));
     }
     root.querySelectorAll('.pf-be-filter .pf-ed-chip').forEach(c => c.addEventListener('click', () => { filter = c.dataset.f; refilter(); }));
@@ -3139,7 +3772,7 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
 
     if (imp) {
         const stats = root.querySelector('.pf-imp-stats');
-        const showStats = () => { stats.textContent = remapStats(impRes); };
+        const showStats = () => renderRemapStats(stats, impRes);
         showStats();
         root.querySelector('.pf-imp-from')?.addEventListener('change', ev => {
             impSrc = imp[Number(ev.target.value)]; draft = runImport(); sel = null;
@@ -3150,12 +3783,20 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
     renderTree(); refreshTags(); refilter();
     if (addNew && sel) focusName(sel);
     // 창 위아래에 장식 여백이 큰 테마나 낮은 화면에서는 「화면의 78%」 편집기가 창보다 커져 아래 단추가 창 테두리에 잘렸음 → 열린 뒤 남는 높이에 맞춤
-    const fit = () => fitEditorHeight(root);
+    // '이 그룹 편집'은 끌어서 크기를 바꾸고 기억함(PC). 화면 크기가 바뀌면 기억한 크기를 화면 안에 다시 맞춤
+    const sizeIt = () => { if (!scoped) return; const popup = root.closest('.popup'); if (!popup) return; if (popup.querySelector('.pf-rz')) applyEdSize(popup, readEdSize()); else wireEditorResize(root); };
+    const fit = () => { sizeIt(); fitEditorHeight(root); };
     setTimeout(fit, 0); setTimeout(fit, 250);
     window.addEventListener('resize', fit);
-    const ok = await callGenericPopup(root, POPUP_TYPE.CONFIRM, '', { okButton: imp ? tr`Bring groups` : auto ? tr`Create` : tr`Save`, cancelButton: tr`Cancel`, wide: true, large: !scopeId, allowVerticalScrolling: true });
+    const shown = callGenericPopup(root, POPUP_TYPE.CONFIRM, '', { okButton: imp ? tr`Bring groups` : auto ? tr`Create` : tr`Save`, cancelButton: tr`Cancel`, wide: true, large: !scoped, allowVerticalScrolling: true });
+    const untop = keepDialogOnTop(root);
+    const unshield = shieldDialogInput(root);
+    const ok = await shown;
+    unshield();
+    untop();
     window.removeEventListener('resize', fit);
     document.removeEventListener('pointerup', stopPaint);
+    stopCarry();
     if (!ok) return;
 
     // 빈 그룹(토글도 하위 그룹도 없음)은 버리고, 이름이 비면 안 토글 이름으로
@@ -3432,14 +4073,14 @@ function init() {
     setupExclusive();
     // 다른 프리셋을 고르면 그 프리셋의 그룹으로 다시 그림
     const { eventSource, event_types } = SillyTavern.getContext();
-    eventSource.on(event_types.OAI_PRESET_CHANGED_AFTER, () => { scheduleApply(); setTimeout(syncToPreset, 500); });
+    eventSource.on(event_types.OAI_PRESET_CHANGED_AFTER, () => { scheduleApply(); setTimeout(syncToPreset, 500); paintBundleRow(); });
     pruneSettings();
     void loadVersion();
     observer = new MutationObserver(mutations => {
         // ST가 목록을 다시 그렸거나 줄 순서가 바뀐 경우에만 다시 적용
         // 목록 밖(다른 확장이 목록 위에 붙이는 줄 등)의 변화는 무시 — 서로 다시 그리며 끝없이 도는 것을 막음
         const relevant = mutations.some(m => [...m.addedNodes, ...m.removedNodes].some(n =>
-            n.nodeType === 1 && (m.target.id === LIST_ID || n.id === LIST_ID || n.tagName === 'LI' || n.querySelector?.(`#${LIST_ID}`)) && !(n.classList?.contains('pf-group') || n.classList?.contains('pf-toolbar') || n.classList?.contains('pf-end-zone') || n.classList?.contains('ui-sortable-placeholder') || n.classList?.contains('cpm-bar') || n.classList?.contains('pf-empty'))));
+            n.nodeType === 1 && (m.target.id === LIST_ID || n.id === LIST_ID || n.tagName === 'LI' || n.querySelector?.(`#${LIST_ID}`)) && !(n.classList?.contains('pf-group') || n.classList?.contains('pf-toolbar') || n.classList?.contains('pf-offer') || n.classList?.contains('pf-end-zone') || n.classList?.contains('ui-sortable-placeholder') || n.classList?.contains('cpm-bar') || n.classList?.contains('pf-empty'))));
         if (relevant) scheduleApply();
     });
     resume();
@@ -3523,6 +4164,34 @@ function bindPromptSets() {
     paint();
 }
 
+/** 설정 칸의 '기본 그룹' 줄: 목록 위 안내를 닫았어도 여기서 다시 가져올 수 있음.
+ *  설정 칸은 화면을 열 때 한 번만 그려서, 지금 프리셋에 맞는 글은 프리셋을 바꿀 때마다 paintBundleRow 로 다시 씀 */
+async function fillBundleRow(root) {
+    const row = root?.querySelector('.pf-set-bundle');
+    if (!row) return;
+    const list = await loadBundle();
+    if (!list.length) { row.hidden = true; return; }
+    row.querySelector('.pf-bundle-use').addEventListener('click', async () => {
+        const b = bundleFor(presetKey());
+        if (b) await useBundle(b);
+    });
+    row.querySelector('.pf-bundle-count').textContent = tr`Presets with ready-made groups: ${list.length}`;
+    paintBundleRow();
+}
+function paintBundleRow() {
+    const row = document.querySelector('#pf_settings .pf-set-bundle');
+    if (!row || !bundleList?.length) return;
+    const now = row.querySelector('.pf-bundle-now'), use = row.querySelector('.pf-bundle-use');
+    const b = bundleFor(presetKey());
+    // 이미 가져와 쓰는 중이면 버튼 없이 '쓰는 중'만(한 번 가져왔으면 다시 권하지 않음)
+    const inUse = !!b && usesBundle(presetData().groups, b);
+    now.textContent = !b ? tr`None for the current preset.` : inUse ? tr`${b.ko || b.preset}, in use` : tr`${b.ko || b.preset}, ${b.groups.length} groups`;
+    now.classList.toggle('pf-bundle-none', !b);
+    use.hidden = !b || inUse;
+    const names = row.querySelector('.pf-bundle-names');
+    names.replaceChildren(...bundleList.map(x => { const el = document.createElement('span'); el.textContent = x.ko || x.preset; el.title = x.preset; if (x === b) el.className = 'on'; return el; }));
+}
+
 async function addSettingsPanel() {
     const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
     if (!host || document.getElementById('pf_settings')) return;
@@ -3550,6 +4219,7 @@ async function addSettingsPanel() {
         bp.value = settings().barPos || 'auto';
         bp.addEventListener('change', () => { settings().barPos = bp.value; saveSettingsDebounced(); apply(); });
     }
+    fillBundleRow(document.getElementById('pf_settings'));
     bindPromptSets();
     const help = document.querySelector('#pf_settings .pf-help-intro');
     if (help) {
