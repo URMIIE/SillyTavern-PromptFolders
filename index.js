@@ -4123,8 +4123,8 @@ function bindPromptSets() {
         pills.innerHTML = `<button type="button" class="pf-ed-chip" role="radio" data-set="" aria-checked="${!cur}">${e(tr`Default`)}</button>`
             + BUILTIN_SETS.map(x => `<button type="button" class="pf-ed-chip" role="radio" data-set="${e(x.id)}" aria-checked="${cur?.id === x.id}">${e(tr([x.name]))}</button>`).join('')
             + sets.map(x => `<button type="button" class="pf-ed-chip" role="radio" data-set="${e(x.id)}" aria-checked="${cur?.id === x.id}">${e(x.name || tr`(no name)`)}</button>`).join('')
-            + `<button type="button" class="pf-ps-add" title="${e(tr`Save the instructions below as a new set`)}"><i class="fa-solid fa-plus"></i> ${e(tr`New set`)}</button>`;
-        const fixed = !cur || !!cur.builtin;   // 기본 · 기본으로 들어 있는 묶음은 읽기만(「새 묶음」으로 복사해 고침)
+            + `<button type="button" class="pf-ps-add" title="${e(tr`Save the instructions below as a new set`)}"><i class="fa-solid fa-plus"></i> ${e(tr`New instructions`)}</button>`;
+        const fixed = !cur || !!cur.builtin;   // 기본 · 기본으로 들어 있는 묶음은 읽기만(「새 지시문」으로 복사해 고침)
         box.classList.toggle('pf-ps-default', fixed);
         nameIn.value = fixed ? '' : (cur.name || '');
         ga.value = cur ? (cur.group || AI_GROUP_RULES) : AI_GROUP_RULES;
