@@ -888,7 +888,7 @@ function renderToolbar(list, groups) {
 const BAR_SPOTS = ['top', 'head', 'side', 'bottom'];   // side = 다른 확장 줄과 나란히 (예전 'under' 는 side 로)
 const BAR_SPOT_KEY = 'promptFolders.barSpot.v1';
 const ownRemoved = new WeakSet();   // 우리가 치운 도구 줄 — 다툼으로 세지 않음
-let barKicks = [], barMoves = [], barQuietUntil = 0, barWatch = null;
+let barKicks = [], barMoves = [], barQuietUntil = 0, barWatch = false;
 function autoSpot() {
     try { const s = localStorage.getItem(BAR_SPOT_KEY); if (BAR_SPOTS.includes(s)) return s; } catch { /* 없으면 기본 */ }
     return 'top';
@@ -957,39 +957,40 @@ function sideBySide(bar, force = false) {
     if (bar.classList.contains('pf-bar-side') !== side) bar.classList.toggle('pf-bar-side', side);
 }
 /** 다른 확장이 우리 도구 줄을 치우면 다시 놓음 — 3초 안에 3번째면 다툼으로 보고 (자동일 때) 다음 자리로 */
+// 목록 칸 관찰자는 init 의 observer 하나를 같이 씀(같은 칸에 관찰자를 따로 달면 실리태번이 목록을 다시 그릴 때마다 같은 기록 수천 개가 두 벌 만들어졌음).
+//   도구 줄을 처음 놓은 뒤부터 observer 가 onBarRecords 로 넘겨 줌. 우리가 줄을 옮기는 동안은 observer 가 떨어져 있어(pause) 그 기록은 오지 않음
+let sideFrame = 0;
 function watchBar() {
     if (barWatch) return;
-    const container = document.getElementById(CONTAINER_ID);
-    if (!container) return;
-    let sideFrame = 0;
-    barWatch = new MutationObserver(records => {
-        // 자리 재기는 한 화면(프레임)에 한 번만 — 바뀔 때마다 바로 재면 채팅을 열 때 프롬프트 목록을 다시 그리는 동안 레이아웃을 수십 번 다시 계산함(0.17초)
-        if (!sideFrame) sideFrame = requestAnimationFrame(() => { sideFrame = 0; sideBySide(document.querySelector(`#${CONTAINER_ID} .pf-toolbar`)); });
-        if (document.querySelector(`#${CONTAINER_ID} .pf-toolbar`)) return;   // 있으면 치운 게 아님 — 목록을 다시 그릴 때 생기는 기록 수천 개를 훑지 않게
-        const kicked = records.some(r => [...r.removedNodes].some(n => n.nodeType === 1 && n.classList?.contains('pf-toolbar') && !ownRemoved.has(n) && !n.isConnected));
-        if (!kicked || document.querySelector(`#${CONTAINER_ID} .pf-toolbar`)) return;
-        const now = Date.now();
-        if (now < barQuietUntil) return;   // 너무 자주 치우면 잠깐 쉼 (서로 끝없이 다시 놓지 않게)
-        barKicks = barKicks.filter(t => now - t < 3000);
-        barKicks.push(now);
-        if (barKicks.length >= 3) {
-            barKicks = [];
-            barMoves = barMoves.filter(t => now - t < 60000);
-            if (settings().barPos === 'auto' && barMoves.length < BAR_SPOTS.length - 1) {
-                barMoves.push(now);
-                const cycle = BAR_SPOTS.filter(x => x !== 'side');   // side 는 목록 위와 같은 자리라 비켜 가는 곳이 못 됨
-                const next = cycle[(cycle.indexOf(autoSpot()) + 1) % cycle.length];
-                try { localStorage.setItem(BAR_SPOT_KEY, next); } catch { /* 이번 화면에서만 */ }
-                toastr.info(tr`Another extension kept taking the toolbar's spot, so it moved to: ${spotLabel(next)}`, tr`Prompt Folders`);
-            } else {
-                // 자리를 다 옮겨 봐도(또는 자리를 직접 정했는데) 계속 치우면 1분 쉼 — 서로 끝없이 다시 놓지 않게
-                barQuietUntil = now + 60000;
-                return;
-            }
+    if (!document.getElementById(CONTAINER_ID)) return;
+    barWatch = true;
+}
+function onBarRecords(records) {
+    // 자리 재기는 한 화면(프레임)에 한 번만 — 바뀔 때마다 바로 재면 채팅을 열 때 프롬프트 목록을 다시 그리는 동안 레이아웃을 수십 번 다시 계산함(0.17초)
+    if (!sideFrame) sideFrame = requestAnimationFrame(() => { sideFrame = 0; sideBySide(document.querySelector(`#${CONTAINER_ID} .pf-toolbar`)); });
+    if (document.querySelector(`#${CONTAINER_ID} .pf-toolbar`)) return;   // 있으면 치운 게 아님 — 목록을 다시 그릴 때 생기는 기록 수천 개를 훑지 않게
+    const kicked = records.some(r => [...r.removedNodes].some(n => n.nodeType === 1 && n.classList?.contains('pf-toolbar') && !ownRemoved.has(n) && !n.isConnected));
+    if (!kicked || document.querySelector(`#${CONTAINER_ID} .pf-toolbar`)) return;
+    const now = Date.now();
+    if (now < barQuietUntil) return;   // 너무 자주 치우면 잠깐 쉼 (서로 끝없이 다시 놓지 않게)
+    barKicks = barKicks.filter(t => now - t < 3000);
+    barKicks.push(now);
+    if (barKicks.length >= 3) {
+        barKicks = [];
+        barMoves = barMoves.filter(t => now - t < 60000);
+        if (settings().barPos === 'auto' && barMoves.length < BAR_SPOTS.length - 1) {
+            barMoves.push(now);
+            const cycle = BAR_SPOTS.filter(x => x !== 'side');   // side 는 목록 위와 같은 자리라 비켜 가는 곳이 못 됨
+            const next = cycle[(cycle.indexOf(autoSpot()) + 1) % cycle.length];
+            try { localStorage.setItem(BAR_SPOT_KEY, next); } catch { /* 이번 화면에서만 */ }
+            toastr.info(tr`Another extension kept taking the toolbar's spot, so it moved to: ${spotLabel(next)}`, tr`Prompt Folders`);
+        } else {
+            // 자리를 다 옮겨 봐도(또는 자리를 직접 정했는데) 계속 치우면 1분 쉼 — 서로 끝없이 다시 놓지 않게
+            barQuietUntil = now + 60000;
+            return;
         }
-        setTimeout(() => { if (!document.querySelector(`#${CONTAINER_ID} .pf-toolbar`)) apply(); }, 30);
-    });
-    barWatch.observe(container, { childList: true, subtree: true });
+    }
+    setTimeout(() => { if (!document.querySelector(`#${CONTAINER_ID} .pf-toolbar`)) apply(); }, 30);
 }
 const spotLabel = s => ({ top: tr`above the list`, head: tr`next to the Prompts title`, side: tr`beside other extensions' rows`, bottom: tr`at the very bottom of the list` })[s] || s;
 
@@ -2954,6 +2955,11 @@ const SHIELD_KEYS = ['preventDefault', 'stopPropagation', 'stopImmediatePropagat
  * 그룹 편집 창이 열린 동안 창 위를 덮는 다른 떠 있는 것(다른 스크립트가 맨 위 층에 띄운 버튼 · 창)을 잠깐 숨긴다. 창을 닫으면 되돌림.
  * 실리태번이 띄운 창(이 창에서 연 확인 창)과 알림은 그대로 둔다.
  */
+// 덮는 것 찾기: 처음은 창이 자리 잡은 직후, 그 뒤로는 창 밖이 바뀌었을 때만(요소가 붙거나 모양 · 열림이 바뀜, popover 가 열림, 창 크기) 0.5초에 한 번까지
+// (예전엔 창이 열린 동안 0.5초마다 elementFromPoint 9번을 늘 돌렸음)
+// CSS 움직임만으로 창 위로 오는 것(요소 · 속성 변화 없음)은 관찰자가 못 보므로 창이 열린 동안 2초에 한 번은 봄
+const TOP_CHECK_MS = 500, TOP_FIRST_MS = 50, TOP_SLOW_MS = 2000;
+const TOP_WATCH_ATTRS = ['style', 'class', 'hidden', 'open', 'popover'];
 function keepDialogOnTop(root) {
     const hidden = new Map();
     const hide = el => { if (hidden.has(el)) return; hidden.set(el, [el.style.getPropertyValue('visibility'), el.style.getPropertyPriority('visibility')]); el.style.setProperty('visibility', 'hidden', 'important'); };
@@ -2977,9 +2983,19 @@ function keepDialogOnTop(root) {
             hide(el);
         }
     };
-    const timer = setInterval(check, 500);
-    setTimeout(check, 50);
-    return () => { clearInterval(timer); for (const [el, [v, pri]] of hidden) { if (v) el.style.setProperty('visibility', v, pri); else el.style.removeProperty('visibility'); } hidden.clear(); };
+    let timer = 0, lastCheck = 0;
+    const run = () => { timer = 0; lastCheck = performance.now(); check(); };
+    const schedule = () => { if (!timer) timer = setTimeout(run, Math.max(0, lastCheck + TOP_CHECK_MS - performance.now())); };
+    const watch = new MutationObserver(records => {
+        const dlg = root.closest('dialog') || root.closest('.popup');
+        if (records.some(r => !dlg || !dlg.contains(r.target))) schedule();   // 창 안의 변화(줄 끌기 등)는 덮는 것이 아님
+    });
+    watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: TOP_WATCH_ATTRS });
+    document.addEventListener('toggle', schedule, true);   // showPopover() 는 속성을 바꾸지 않음
+    window.addEventListener('resize', schedule);
+    timer = setTimeout(run, TOP_FIRST_MS);
+    const slow = setInterval(schedule, TOP_SLOW_MS);
+    return () => { clearTimeout(timer); clearInterval(slow); watch.disconnect(); document.removeEventListener('toggle', schedule, true); window.removeEventListener('resize', schedule); for (const [el, [v, pri]] of hidden) { if (v) el.style.setProperty('visibility', v, pri); else el.style.removeProperty('visibility'); } hidden.clear(); };
 }
 function shieldDialogInput(root) {
     const dlg = root.closest('dialog');
@@ -4059,7 +4075,6 @@ function pause() {
 function resume() {
     const container = document.getElementById(CONTAINER_ID);
     if (observer && container) observer.observe(container, { childList: true, subtree: true });
-    barWatch?.takeRecords();   // 우리가 줄을 옮긴 기록은 버림
 }
 
 function init() {
@@ -4082,6 +4097,7 @@ function init() {
         const relevant = mutations.some(m => [...m.addedNodes, ...m.removedNodes].some(n =>
             n.nodeType === 1 && (m.target.id === LIST_ID || n.id === LIST_ID || n.tagName === 'LI' || n.querySelector?.(`#${LIST_ID}`)) && !(n.classList?.contains('pf-group') || n.classList?.contains('pf-toolbar') || n.classList?.contains('pf-offer') || n.classList?.contains('pf-end-zone') || n.classList?.contains('ui-sortable-placeholder') || n.classList?.contains('cpm-bar') || n.classList?.contains('pf-empty'))));
         if (relevant) scheduleApply();
+        if (barWatch) onBarRecords(mutations);   // 도구 줄 지키기
     });
     resume();
     apply();
