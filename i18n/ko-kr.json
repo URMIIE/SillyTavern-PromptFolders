@@ -275,5 +275,9 @@
     "Close": "닫기",
     "Long-press and drag to pick many.": "길게 누른 채 끌면 여러 개를 골라요.",
     "Make groups in the Groups tab, then check toggles in the Toggles tab and put them in with Put in a group. Use Sub-group under ⋯ to make a group inside a group.": "'그룹' 탭에서 그룹을 만들고, '토글' 탭에서 토글을 체크해 '그룹에 넣기'로 넣어요. 그룹 안에 그룹은 ⋯ 의 '하위 그룹'으로 만들어요.",
-    "Drag to change the order inside this group (for toggles in a sub-group, pick that group in the Groups tab)": "끌어서 이 그룹 안 차례 바꾸기 (하위 그룹 토글은 '그룹' 탭에서 그 그룹을 고른 뒤)"
+    "Drag to change the order inside this group (for toggles in a sub-group, pick that group in the Groups tab)": "끌어서 이 그룹 안 차례 바꾸기 (하위 그룹 토글은 '그룹' 탭에서 그 그룹을 고른 뒤)",
+    "Instructions": "지시문",
+    "Edit instructions": "지시문 고치기",
+    "Saved as you type. The reply format is added automatically.": "치는 대로 저장돼요. 답 형식은 확장이 알아서 붙여요.",
+    "Reset to default": "기본값으로"
 }

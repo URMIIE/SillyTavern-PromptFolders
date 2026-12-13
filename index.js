@@ -2014,11 +2014,37 @@ function promptSets() {
     }
     return s.promptSets;
 }
-// 기본으로 들어 있는 지시문 묶음(읽기만) — subEmoji: 소그룹 이름의 앞 이모지를 남김
+// 기본으로 들어 있는 지시문 묶음(이름 바꾸기와 지우기는 안 됨, 글은 builtinEdits 로 고침), subEmoji: 소그룹 이름의 앞 이모지를 남김
 const BUILTIN_SETS = [{ id: 'builtin-complete', name: 'All toggles · pick 1', group: AI_GROUP_RULES_COMPLETE, trans: TRANS_RULES, subEmoji: true, builtin: true }];
 const activeSet = () => BUILTIN_SETS.find(x => x.id === settings().promptSet) || promptSets().find(x => x.id === settings().promptSet) || null;
-const groupPrompt = () => `${String(activeSet()?.group || '').trim() || AI_GROUP_RULES}\n\n${AI_GROUP_FORMAT}`;
-const transPrompt = () => `${String(activeSet()?.trans || '').trim() || TRANS_RULES}\n${TRANS_FORMAT}`;
+// 기본 지시문과 기본으로 들어 있는 묶음도 고칠 수 있음: 고친 글은 settings.builtinEdits[id('' = 기본)][group|trans] 에 따로 두고, '기본값으로'는 그걸 지움
+const builtinEdits = () => { const s = settings(); if (!s.builtinEdits || typeof s.builtinEdits !== 'object') s.builtinEdits = {}; return s.builtinEdits; };
+const isFixed = set => !set || !!set.builtin;
+/** 묶음이 처음 가진 글('기본값으로' 누르면 돌아갈 글) */
+const baseText = (set, kind) => (set?.builtin ? set[kind] : null) || (kind === 'group' ? AI_GROUP_RULES : TRANS_RULES);
+/** 묶음의 지금 글 */
+function setText(set, kind) {
+    if (!isFixed(set)) return set[kind] || baseText(null, kind);
+    const v = builtinEdits()[set?.id || '']?.[kind];
+    return typeof v === 'string' && v.trim() ? v : baseText(set, kind);
+}
+/** 묶음의 글 고치기(value 가 null 이면 처음 글로), 저장하고 다른 칸에 알림 */
+function saveSetText(set, kind, value) {
+    if (!isFixed(set)) set[kind] = value ?? baseText(null, kind);
+    else {
+        const all = builtinEdits(), id = set?.id || '';
+        const mine = { ...(all[id] || {}) };
+        if (value == null || value === baseText(set, kind)) delete mine[kind]; else mine[kind] = value;
+        if (Object.keys(mine).length) all[id] = mine; else delete all[id];
+    }
+    saveSettingsDebounced();
+    notifyPromptSets();
+}
+/** 지시문 묶음이 바뀌면 설정 칸과 자동 그룹 창이 서로 다시 그림 */
+const PS_EVENT = 'pf-promptsets';
+const notifyPromptSets = () => document.dispatchEvent(new CustomEvent(PS_EVENT));
+const groupPrompt = () => `${setText(activeSet(), 'group').trim() || AI_GROUP_RULES}\n\n${AI_GROUP_FORMAT}`;
+const transPrompt = () => `${setText(activeSet(), 'trans').trim() || TRANS_RULES}\n${TRANS_FORMAT}`;
 
 // 「그룹 없는 토글만」에서 기존 그룹을 같이 보낼 때 덧붙이는 지시
 const AI_INTO_PROMPT = `
@@ -2295,6 +2321,44 @@ function bindAiPickers(root) {
         box.querySelector('.pf-ai-source').addEventListener('change', ev => { settings().aiSourceModel = ''; box.querySelector('[data-for="provider"] .pf-ai-pick-model').dataset.typing = ''; set('aiSource', ev.target.value); });
     });
     fillAiPickers(root);
+}
+
+/** 자동 그룹 창 'AI로 다시 묶기' 아래: 지시문 묶음 고르기와 그 자리에서 고치기('AI로 묶기' 지시문만) */
+const promptPickHtml = () => {
+    const e = escapeHtml;
+    return `<div class="pf-ai-ps">
+        <div class="pf-ai-ps-row"><span class="pf-ai-ps-label">${e(tr`Instructions`)}</span><div class="pf-ai-ps-pills" role="radiogroup" aria-label="${e(tr`Instructions`)}"></div>
+        <button type="button" class="pf-ai-ps-edit" aria-expanded="false"><i class="fa-solid fa-pen"></i><span>${e(tr`Edit instructions`)}</span></button></div>
+        <div class="pf-ai-ps-box" hidden>
+            <textarea class="text_pole pf-ai-ps-text" rows="8" spellcheck="false" aria-label="${e(tr`Instructions`)}"></textarea>
+            <div class="pf-ai-ps-foot"><small>${e(tr`Saved as you type. The reply format is added automatically.`)}</small><button type="button" class="pf-ai-ps-reset"><i class="fa-solid fa-rotate-left"></i>${e(tr`Reset to default`)}</button></div>
+        </div>
+    </div>`;
+};
+function bindPromptPick(root) {
+    const box = root?.querySelector('.pf-ai-ps');
+    if (!box) return;
+    const e = escapeHtml, pills = box.querySelector('.pf-ai-ps-pills'), ta = box.querySelector('.pf-ai-ps-text');
+    const edit = box.querySelector('.pf-ai-ps-edit'), panel = box.querySelector('.pf-ai-ps-box');
+    const paint = () => {
+        const cur = activeSet(), chip = (id, name, on) => `<button type="button" class="pf-ed-chip" role="radio" data-set="${e(id)}" aria-checked="${on}">${e(name)}</button>`;
+        pills.innerHTML = chip('', tr`Default`, !cur) + BUILTIN_SETS.map(x => chip(x.id, tr([x.name]), cur?.id === x.id)).join('') + promptSets().map(x => chip(x.id, x.name || tr`(no name)`, cur?.id === x.id)).join('');
+        if (document.activeElement !== ta) ta.value = setText(cur, 'group');
+    };
+    pills.addEventListener('click', ev => {
+        const b = ev.target.closest('button[data-set]');
+        if (!b) return;
+        settings().promptSet = b.dataset.set;
+        saveSettingsDebounced();
+        ta.blur();
+        notifyPromptSets();
+    });
+    edit.addEventListener('click', () => { panel.hidden = !panel.hidden; edit.setAttribute('aria-expanded', String(!panel.hidden)); if (!panel.hidden) ta.focus(); });
+    ta.addEventListener('input', () => saveSetText(activeSet(), 'group', ta.value));
+    box.querySelector('.pf-ai-ps-reset').addEventListener('click', () => { ta.blur(); saveSetText(activeSet(), 'group', null); });
+    const onChange = () => { if (!box.isConnected) return void document.removeEventListener(PS_EVENT, onChange); paint(); };
+    document.addEventListener(PS_EVENT, onChange);
+    paint();
 }
 
 /**
@@ -3089,7 +3153,7 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
         <div class="pf-ed-summary"></div>
         ${imp ? `${imp.length > 1 ? `<select class="text_pole pf-imp-from" aria-label="${e(tr`Bring from`)}">${impOptions()}</select>` : ''}
         <div class="pf-imp-stats"></div>` : ''}
-        ${auto ? `<div class="pf-auto-ai"><button type="button" class="menu_button pf-auto-ai-run"><i class="fa-solid fa-wand-magic-sparkles"></i><span>${e(tr`Regroup with AI`)}</span></button><small class="pf-auto-ai-note">${e(tr`Sends only the toggle names (not their text) once to the chosen connection.`)}</small>${aiPickersHtml()}</div>
+        ${auto ? `<div class="pf-auto-ai"><button type="button" class="menu_button pf-auto-ai-run"><i class="fa-solid fa-wand-magic-sparkles"></i><span>${e(tr`Regroup with AI`)}</span></button><small class="pf-auto-ai-note">${e(tr`Sends only the toggle names (not their text) once to the chosen connection.`)}</small>${aiPickersHtml()}${promptPickHtml()}</div>
         <div class="pf-ed-filter pf-be-mode" role="radiogroup">
             <button type="button" class="pf-ed-chip" data-m="free" role="radio">${e(tr`Only toggles not in a group`)}</button>
             <button type="button" class="pf-ed-chip" data-m="all" role="radio">${e(tr`Regroup everything`)}</button>
@@ -3757,6 +3821,7 @@ async function openGroupEditor({ focusId = null, addNew = false, newParent = nul
         root.querySelectorAll('.pf-be-mode .pf-ed-chip').forEach(c => c.addEventListener('click', () => { mode = c.dataset.m; draft = autoDraft(); sel = null; paintMode(); setSummary(mode === 'free' && fitInto.size ? intoNote() : plan.length ? tr`Grouped by divider toggles and similar names. Fix names, move toggles, then create.` : tr`Couldn't find anything to group automatically in this preset. Try regrouping with AI.`); if (noneLeft()) setSummary(tr`Every toggle is already in a group, so there is nothing to group. Pick "Regroup everything" to start over.`); renderTree(); refreshTags(); refilter(); }));
         paintMode();
         bindAiPickers(root.querySelector('.pf-auto-ai'));
+        bindPromptPick(root.querySelector('.pf-auto-ai'));
         const aiBtn = root.querySelector('.pf-auto-ai-run');
         let running = null;
         aiBtn.addEventListener('click', async () => {
@@ -4140,12 +4205,11 @@ function bindPromptSets() {
             + BUILTIN_SETS.map(x => `<button type="button" class="pf-ed-chip" role="radio" data-set="${e(x.id)}" aria-checked="${cur?.id === x.id}">${e(tr([x.name]))}</button>`).join('')
             + sets.map(x => `<button type="button" class="pf-ed-chip" role="radio" data-set="${e(x.id)}" aria-checked="${cur?.id === x.id}">${e(x.name || tr`(no name)`)}</button>`).join('')
             + `<button type="button" class="pf-ps-add" title="${e(tr`Save the instructions below as a new set`)}"><i class="fa-solid fa-plus"></i> ${e(tr`New instructions`)}</button>`;
-        const fixed = !cur || !!cur.builtin;   // 기본 · 기본으로 들어 있는 묶음은 읽기만(「새 지시문」으로 복사해 고침)
+        const fixed = !cur || !!cur.builtin;   // 기본으로 들어 있는 묶음은 이름 바꾸기와 지우기만 막음(글은 고칠 수 있음)
         box.classList.toggle('pf-ps-default', fixed);
-        nameIn.value = fixed ? '' : (cur.name || '');
-        ga.value = cur ? (cur.group || AI_GROUP_RULES) : AI_GROUP_RULES;
-        tr2.value = cur ? (cur.trans || TRANS_RULES) : TRANS_RULES;
-        ga.readOnly = tr2.readOnly = fixed;
+        if (document.activeElement !== nameIn) nameIn.value = fixed ? '' : (cur.name || '');
+        if (document.activeElement !== ga) ga.value = setText(cur, 'group');
+        if (document.activeElement !== tr2) tr2.value = setText(cur, 'trans');
         nameIn.closest('.pf-ps-namerow').hidden = fixed;
     };
     pills.addEventListener('click', ev => {
@@ -4153,21 +4217,22 @@ function bindPromptSets() {
         if (!b) return;
         if (b.classList.contains('pf-ps-add')) {
             const sets = promptSets();
-            const x = { id: newId(), name: tr`Instructions ${sets.length + 1}`, group: ga.value.trim() || AI_GROUP_RULES, trans: tr2.value.trim() || TRANS_RULES, ...(activeSet()?.subEmoji ? { subEmoji: true } : {}) };
+            const x = { id: newId(), name: tr`Instructions ${sets.length + 1}`, group: ga.value.trim() || setText(null, 'group'), trans: tr2.value.trim() || setText(null, 'trans'), ...(activeSet()?.subEmoji ? { subEmoji: true } : {}) };
             sets.push(x);
             settings().promptSet = x.id;
         } else settings().promptSet = b.dataset.set || '';
         saveSettingsDebounced();
-        paint();
+        ga.blur(); tr2.blur();
+        notifyPromptSets();
         if (b.classList.contains('pf-ps-add')) nameIn.select();
     });
-    nameIn.addEventListener('input', () => { const cur = activeSet(); if (!cur || cur.builtin) return; cur.name = nameIn.value; saveSettingsDebounced(); pills.querySelector(`[data-set="${CSS.escape(cur.id)}"]`).textContent = cur.name || tr`(no name)`; });
-    ga.addEventListener('input', () => { const cur = activeSet(); if (cur && !cur.builtin) { cur.group = ga.value; saveSettingsDebounced(); } });
-    tr2.addEventListener('input', () => { const cur = activeSet(); if (cur && !cur.builtin) { cur.trans = tr2.value; saveSettingsDebounced(); } });
+    nameIn.addEventListener('input', () => { const cur = activeSet(); if (!cur || cur.builtin) return; cur.name = nameIn.value; saveSettingsDebounced(); notifyPromptSets(); });
+    ga.addEventListener('input', () => saveSetText(activeSet(), 'group', ga.value));
+    tr2.addEventListener('input', () => saveSetText(activeSet(), 'trans', tr2.value));
     box.querySelectorAll('[data-pf-reset]').forEach(b => b.addEventListener('click', () => {
-        const cur = activeSet(); if (!cur || cur.builtin) return;
-        if (b.dataset.pfReset === 'pf_aiGroupRules') { cur.group = AI_GROUP_RULES; ga.value = AI_GROUP_RULES; } else { cur.trans = TRANS_RULES; tr2.value = TRANS_RULES; }
-        saveSettingsDebounced();
+        const ta = b.dataset.pfReset === 'pf_aiGroupRules' ? ga : tr2;
+        ta.blur();
+        saveSetText(activeSet(), ta === ga ? 'group' : 'trans', null);
     }));
     del.addEventListener('click', async () => {
         const cur = activeSet(); if (!cur || cur.builtin) return;
@@ -4175,8 +4240,10 @@ function bindPromptSets() {
         settings().promptSets = promptSets().filter(x => x !== cur);
         settings().promptSet = BUILTIN_SETS[0].id;
         saveSettingsDebounced();
-        paint();
+        notifyPromptSets();
     });
+    const onChange = () => { if (!box.isConnected) return void document.removeEventListener(PS_EVENT, onChange); paint(); };
+    document.addEventListener(PS_EVENT, onChange);
     paint();
 }
 
